@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.tsbuildinfo
+
+.env
+.env.*
+*.pem
+*.key
+.wrangler/
+
+/public/wibe.mp3
+/public/covers/wibe.jpg

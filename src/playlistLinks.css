@@ -1,0 +1,18 @@
+.yt-links{margin:18px 0;font:14px/1.45 Inter,Arial,sans-serif;letter-spacing:-.02em;color:white}
+.yt-links .yt-heading,.yt-links .yt-line,.yt-links button,.yt-links .yt-out,.profile button.yt-shortcut{display:flex;align-items:center;gap:10px}
+.yt-links .yt-heading{font-size:20px;letter-spacing:-.05em;font-weight:650;margin-bottom:12px}
+.yt-heading svg,.yt-shortcut>svg:first-child{color:#ff6256}
+.yt-links svg{flex:none}
+.yt-links .yt-line{gap:4px;margin-bottom:8px}
+.yt-links strong,.yt-links .yt-saved span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left}
+.yt-links button,.profile button.yt-shortcut{color:inherit;font:inherit;border:0;background:#ffffff0f;cursor:pointer;min-height:44px;padding:12px;border-radius:15px}
+.yt-links .yt-line button{justify-content:center;min-width:44px}
+.yt-links button:disabled{opacity:.52}
+.yt-links p,.mix-panel .yt-links p,.profile .yt-links p{color:#bfc0c8;font-size:13px;margin:12px 0}
+.yt-links p[role=alert]{color:#ff9482}
+.yt-links input{width:100%;min-width:0;background:#2c2d31;color:white;font:16px Inter,Arial,sans-serif;padding:13px;border:0;border-radius:14px;user-select:text}
+.yt-links input::placeholder{font-size:13px;color:#acaeb8}
+.yt-links .yt-add,.yt-links .yt-out{justify-content:center;width:100%;margin-top:9px;padding:13px;background:#fff;color:#121216;font-weight:600;border-radius:15px;text-decoration:none}
+.yt-links .yt-remove{color:#ffa097;background:transparent;margin:4px auto;font-size:13px}
+.yt-links .yt-saved button,.profile button.yt-shortcut{width:100%;margin:8px 0}
+.profile .yt-shortcut svg:last-child{margin-left:auto}
