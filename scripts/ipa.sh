@@ -23,7 +23,7 @@ ditto "$tmp/build/Build/Products/Release-iphoneos/App.app" "$app"
 test -s "$app/App"
 test -s "$app/public/index.html"
 plutil -lint "$app/Info.plist"
-lipo -verify_arch arm64 "$app/App"
+xcrun lipo "$app/App" -verify_arch arm64
 (cd "$tmp" && /usr/bin/zip -qry "deWibe.ipa" Payload)
 unzip -tq "$tmp/deWibe.ipa"
 mv "$tmp/deWibe.ipa" "$out/deWibe-$VERSION.ipa"
