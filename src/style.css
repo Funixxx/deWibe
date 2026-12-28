@@ -10,31 +10,45 @@ button { font: inherit; }
 [data-inspecting=true] .cf-floor{opacity:0}
 @media(prefers-reduced-motion:reduce){.cf-floor{transition:none}}
 .floor-glow{
- position:absolute;inset:auto 0 -1% 0;height:32%;pointer-events:none
+ position:absolute;top:100%;left:0;right:0;height:23%;pointer-events:none;transform-origin:50% 0
 }
 .floor-glow>div{
- position:absolute;inset:0;transform-origin:center bottom;overflow:hidden;
- mask-image:linear-gradient(0deg,#000a, #0005 32%,#0001 72%,transparent)
+ position:absolute;inset:0;transform-origin:50% 0;overflow:hidden;
+ mask-image:linear-gradient(#0009,#0003 40%,transparent 98%)
 }
-.floor-glow :is(img,canvas){position:absolute;bottom:0;left:0;width:100%;height:312.5%;object-fit:cover}
+.floor-glow :is(img,canvas){
+ position:absolute;top:0;left:0;width:100%;height:434.78%;object-fit:cover;transform:scaleY(-1)
+}
 .sleeve::after{
- content:'';position:absolute;inset:0;pointer-events:none;opacity:var(--light);
+ content:'';position:absolute;inset:-14%;pointer-events:none;opacity:var(--light);
  background:
-  radial-gradient(ellipse 52% 42% at var(--beam) var(--glint),#fffc,#fff4 48%,transparent),
-  radial-gradient(ellipse 33% 79% at var(--rim) 110%,#adcaffab,transparent),
-  radial-gradient(ellipse 62% 35% at calc(var(--beam) + 22%) -16%,transparent 49%,#fff7 68%,transparent 84%),
-  radial-gradient(ellipse 24% 8% at var(--beam) 0%,white,transparent);
- box-shadow:inset 0 1px 1px #fff9
+  radial-gradient(ellipse 42% 31% at var(--beam) 15%,#fffe,#fffb 15%,transparent 86%),
+  radial-gradient(ellipse 60% 90% at calc(105% - var(--beam)) -43%,transparent 54%,#fff7 67%,transparent 77%),
+  radial-gradient(ellipse 36% 55% at calc(119% - var(--beam)) 97%,#acd6ffbf,transparent)
+}
+.sleeve{isolation:isolate}
+.sleeve::before{content:'';position:absolute;inset:0;z-index:2;pointer-events:none;border-radius:inherit;
+ box-shadow:inset 0 1px 1px #fff6,inset 0 -1px 1px #15162922}
+@media(prefers-reduced-motion:no-preference){
+ .sleeve::after{animation:satin-drift 8s ease-in-out infinite alternate}
+ .player[inert] .sleeve::after,[data-inspecting=true] .sleeve::after{animation-play-state:paused}
+ @keyframes satin-drift{from{transform:translate3d(-7%,-3%,0)}to{transform:translate3d(8%,5%,0)}}
 }
 .app-shell{--face:clamp(44px,7.7svh,115px);--unit:clamp(48px,min(15.7vw,7.3svh),96px);height:100svh;min-height:510px;display:grid;grid-template-rows:18% 63% 19%;justify-items:center;align-items:center}
 .top{position:relative;z-index:5}
 .player{display:grid;grid-template-rows:77% 6% 17%;width:100%;height:100%;place-items:center}
 .flow{width:100%;height:100%;min-height:0}
-.shadow::before,.shadow::after{
- content:'';position:absolute;opacity:var(--cast);transform:rotate(var(--angle));pointer-events:none
+.shadow{box-shadow:0 3px 6px -4px #0e153435}
+.shadow::before,.shadow::after{content:'';position:absolute;pointer-events:none}
+.shadow::before{inset:95% -9% -8%;background:radial-gradient(ellipse,#1519384a,transparent 70%);filter:blur(3px)}
+.shadow::after{inset:94% -24% -19%;background:radial-gradient(ellipse,#3b54812b,transparent 71%);filter:blur(7px)}
+@media(prefers-reduced-motion:no-preference){
+ .shadow::after{animation:light-pass 7s ease-in-out infinite alternate}
+ .floor-glow>div{animation:color-bounce 7s ease-in-out infinite alternate}
+ .player[inert] .shadow::after,.player[inert] .floor-glow>div{animation-play-state:paused}
 }
-.shadow::before{inset:92% -43% -23%;background:radial-gradient(ellipse,#15182739,transparent 71%);filter:blur(9px)}
-.shadow::after{inset:96% -21% -10%;background:radial-gradient(ellipse,#13172152,transparent 70%);filter:blur(5px)}
+@keyframes light-pass{from{transform:translateX(-5%) scale(.96,.88);opacity:.64}to{transform:translateX(7%) scale(1.08,1.1);opacity:1}}
+@keyframes color-bounce{from{translate:-2% 0;opacity:.65}to{translate:3% 0;opacity:1}}
 .track-info{max-width:86vw;text-align:center}
 .track-title{font:500 clamp(13px,min(2.15svh,2.4vw),36px)/1.2 DrukLocal,Unbounded,sans-serif;letter-spacing:-.042em;transform:scaleX(1.09);text-wrap:balance}
 .controls button,.rail button{display:grid;place-items:center;cursor:pointer;padding:0;border:0;background:none}
@@ -90,7 +104,10 @@ button { font: inherit; }
 }
 @media(prefers-reduced-motion:reduce){.cat-body{transform:none}.cat-glint{display:none}}
 .rail .tile.brand{background:#050505;overflow:hidden;box-shadow:0 2px 6px #10172b38}
-.tile.brand img{width:100%;height:100%;display:block}
+.tile.brand img{width:100%;height:100%;display:block;position:absolute;inset:0}
+.tile.brand .shoulders{clip-path:inset(55% 0 0)}
+.tile.brand .glyph-window{position:absolute;inset:0;border-radius:inherit;overflow:hidden;isolation:isolate;clip-path:inset(0 round 26%)}
+.tile.brand .profile-glyph{clip-path:circle(22.5% at 50% 32%)}
 .rail .tile.brand{position:relative}
 .rail [aria-pressed=true] .brand{box-shadow:0 2px 7px #141c3338,0 0 13px #86caff73}
 
@@ -388,3 +405,13 @@ body::after{
 .provider-preview button[aria-pressed=true]{background:white;font-weight:600}
 .provider-preview iframe{border:0;width:100%;display:block;border-radius:12px}
 .provider-preview a{display:flex;align-items:center;justify-content:center;padding:9px 0 4px;gap:5px;font:500 13px system-ui;color:#24578f}
+
+.cover-source,.cover-copy{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;pointer-events:none}
+.cover-source:not([hidden]){display:block;-webkit-user-drag:none}
+.rim-lens{position:absolute;z-index:1100;pointer-events:none;width:14.5%;
+ mask-image:linear-gradient(to right,#000 0%,#000 32%,transparent 94%);
+ filter:saturate(1.1) blur(.75px) drop-shadow(0 -1px 1.5px #38dfff69) drop-shadow(0 1px 1.5px #8359ff58);
+ transition:opacity .2s}
+.rim-lens.left{left:0}
+.rim-lens.right{right:0;mask-image:linear-gradient(to left,#000 0%,#000 32%,transparent 94%)}
+[data-inspecting=true] .rim-lens{opacity:0}

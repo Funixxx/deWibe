@@ -1,5 +1,5 @@
 import {useEffect,useState,useRef,type PointerEvent} from 'react'
-import cat from './cat.png?inline'
+import cat from './cat.png'
 import {pressFeedback} from './feedback'
 import {catShape} from './catShape'
 const edge='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet" viewBox="0 0 1448 1086">${catShape}</svg>`)
@@ -10,7 +10,7 @@ const startledFace='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://
     <ellipse rx="68" ry="104" fill="white"/>
   </g>`).join('')}
 </svg>`)
-export default function Cat({speak,impatient,busy,welcome}:{welcome:boolean,busy:boolean,speak:(woke:boolean)=>void,impatient:boolean}){
+export default function Cat({launching,speak,impatient,busy,welcome}:{launching:boolean,welcome:boolean,busy:boolean,speak:(woke:boolean)=>void,impatient:boolean}){
   const [asleep,sleep]=useState(false)
   const [startled,startle]=useState(false)
   useEffect(()=>{
@@ -205,7 +205,7 @@ export default function Cat({speak,impatient,busy,welcome}:{welcome:boolean,busy
       {Array.from({length:9},(_,i)=><span key={i} style={{maskImage:'url("'+edge+'")',transform:'translateZ(-'+(9-i)*.78+'px)',background:'rgb('+[12+i*2,13+i*2,16+i*2].join(',')+')'}}/>)}
       <img src={cat} alt="" draggable={false}/>
       <svg className="mouth" viewBox="0 0 1448 1086" aria-hidden="true">
-        {asleep && <g className="sleep-eyes">
+        {(launching||asleep) && <g className="sleep-eyes">
           <defs><radialGradient id="lids"><stop offset=".64" stopColor="#0d0d0e"/><stop offset="1" stopColor="#0d0d0e" stopOpacity="0"/></radialGradient></defs>
           <ellipse cx="558" cy="605" rx="162" ry="127" fill="url(#lids)"/>
           <ellipse cx="890" cy="605" rx="162" ry="127" fill="url(#lids)"/>

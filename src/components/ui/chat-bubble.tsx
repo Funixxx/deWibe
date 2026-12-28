@@ -1,3 +1,4 @@
+import {server} from '../../ios'
 import {usePlayerDialog} from '../../usePlayerDialog'
 // Adapted from Chat Bubble by @kavikatiyar for deWibe's private messages.
 import {useEffect,useRef,useState} from 'react'
@@ -9,7 +10,7 @@ type Person={id:number,name:string,photo:string,online:boolean,unread:number,las
 type Message={id:number,mine:boolean,body:string,sent:number}
 type Data={joined:boolean,users:Person[],messages:Message[],more:boolean}
 async function request(action:string,params:object={}):Promise<Data>{
- const r=await fetch('/api/chat',{method:'POST',headers:{'content-type':'application/json','x-dewibe':'chat'},body:JSON.stringify({action,...params}),keepalive:action==='away'})
+ const r=await server('/api/chat',{method:'POST',headers:{'content-type':'application/json','x-dewibe':'chat'},body:JSON.stringify({action,...params}),keepalive:action==='away'})
  if(!r.ok||!r.headers.get('content-type')?.includes('application/json'))throw Error()
  return r.json()
 }

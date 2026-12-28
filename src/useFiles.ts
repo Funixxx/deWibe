@@ -1,3 +1,4 @@
+import {ios,purge} from './ios'
 import {restore,save,identity,lastIndex,clearLibrary,remember} from './library'
 import {useEffect,useRef,useState} from 'react'
 
@@ -43,6 +44,7 @@ export function useFiles(onFirst:(index:number)=>void){
     clearing.current=true
     try{
       if(storage.current)await clearLibrary()
+      if(ios)void purge()
       remember()
       known.current.clear()
       setFiles([]);setClips([])

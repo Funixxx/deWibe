@@ -1,3 +1,8 @@
+import {nativeAudio as ios,control,type Song} from './ios'
+import {useNative,useClock} from './useNative'
+import {TimeRail} from './Sliders'
+import {Garden,useGarden} from './Garden'
+import './launch.css'
 import {useCollection,matchIndex,songInfo,stream,useMatches,type Entry,type Meta} from './catalog'
 import {openPlaylists,closePlaylists} from './playlistMotion'
 import {localLists,readLocalLists} from './flowLists'
@@ -11,7 +16,7 @@ import {version} from '../package.json'
 import {Suggestions} from './suggestions'
 import {useScan} from './useScan'
 import {pressFeedback} from './feedback'
-import Achievements,{useListens} from './Achievements'
+import Achievements,{useListens,useCollector} from './Achievements'
 import Cat from "./Cat"
 import {useMediaSession} from './useMediaSession'
 import Profile from './Profile'
@@ -29,7 +34,8 @@ import {TransportIcon} from "./TransportIcon"
 import {stem,useFiles} from './useFiles'
 
 const sourceKey='deWibe.source.v1'
-const radio={title:'радиоWibe',artist:'',art:'/covers/wibe.jpg'}
+const radioBase=import.meta.env.VITE_RADIO_BASE||''
+const radio={title:'радиоWibe',artist:'',art:radioBase+'/covers/wibe.jpg'}
 const tabs = [
   { id: 'profile', label: 'Профиль' },
   { id: 'achievements', label: 'Ачивки' },
@@ -43,7 +49,20 @@ export default function App() {
   return <Player/>
 }
 
+function NativeTimeline({id}:{id:string}){
+ const clock=useClock(id)
+ return <TimeRail duration={clock?.duration||0} pos={clock?.time||0} seek={time=>void control('seek',time)}/>
+}
+
 function Player() {
+  const [launching,showIntro]=useState(true)
+  useEffect(()=>{
+    if(!launching)return
+    const skip=()=>showIntro(false)
+    const timeout=setTimeout(skip,2200)
+    window.addEventListener('keydown',skip)
+    return ()=>{clearTimeout(timeout);window.removeEventListener('keydown',skip)}
+  },[launching])
   const [index, setIndex] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [source,setSource]=useState(()=>{
@@ -60,6 +79,7 @@ function Player() {
   const local=files.length>0
   const artwork=useMemo(()=>new Map(clips.map(f=>[stem(f),f])),[clips])
   const library=useMetadata(files).map((song,i)=>({...song,clip:artwork.get(stem(files[i]))}))
+  const garden=useGarden()
   const [tab, setTab] = useState('music')
   const [linkPage,showLinks]=useState(false)
   const [guest,setGuest]=useState(()=>{try{return localStorage.getItem('deWibe.guest')==='1'}catch{return false}})
@@ -72,6 +92,12 @@ function Player() {
     return song?{...v,...song}:v
   }),[JSON.stringify(links),yt.cache,yt.titles,details])
   const collection=useCollection(guest,inform)
+  const [awardFocus,focusAward]=useState(0)
+  // Use library identities, never playlist positions, radio or unsaved search hits.
+  const count=useMemo(()=>new Set([
+    ...files.map(identity),...videos.map(v=>'yt:'+v.id),...collection.saved.map(t=>t.uid)
+  ]).size,[files,videos,collection.saved])
+  const collected=useCollector(count,guest,inform)
   const [picked,pick]=useState<Entry|null>(null)
   const [auto,setAuto]=useState(()=>{try{return localStorage.getItem('deWibe.match')==='1'}catch{return false}})
   const [failedSource,skip]=useState('')
@@ -124,7 +150,7 @@ function Player() {
     previous.current.id=''
     flushSync(()=>{pick(item);setSource('audius');setQueue(null);setIndex(n<0?collection.saved.length:n)})
     try{localStorage.removeItem(sourceKey)}catch{}
-    if(audio.current?.paused)setPlayback(true)
+    if(ios||audio.current?.paused)setPlayback(true)
   }
   const transport=useRef<Transport|null>(null)
   const [blocked,setBlocked]=useState(false)
@@ -147,7 +173,7 @@ function Player() {
     stopVideo()
     quiet()
     resume.current=false
-    audio.current?.pause()
+    ios?void control('pause'):audio.current?.pause()
     setPlaying(false)
     const list=lists.find((_,i)=>value==='local:'+i)
     setQueue(list?.order.length?list.order:null)
@@ -216,12 +242,13 @@ function Player() {
     }
   },[tab,local,tracks.length])
   useEffect(()=>{
+    if(launching)return
     const greet=()=>{if(!document.hidden)speak(undefined,false,true)}
-    const timer=window.setTimeout(greet,400)
+    const timer=window.setTimeout(greet,180)
     function cancel(){clearTimeout(timer)}
     window.addEventListener('pointerdown',cancel,{once:true})
     return ()=>{cancel();window.removeEventListener('pointerdown',cancel)}
-  },[])
+  },[launching])
   function chooseSuggestion(){
     const i=speech?.song
     if(i===undefined||!tracks[i])return
@@ -240,9 +267,10 @@ function Player() {
   }
   useEffect(()=>{
     const el=audio.current
+    if(ios){if(current)remember(current);return}
     if(!el || (!current && !station && !online)){setPlaying(false);return}
     if(current)remember(current)
-    const url=current?URL.createObjectURL(current):online?stream(online):"/wibe.mp3"
+    const url=current?URL.createObjectURL(current):online?stream(online):radioBase+"/wibe.mp3"
     el.preload=online?'none':'metadata'
     if(online)el.crossOrigin='anonymous'
     else el.removeAttribute('crossorigin')
@@ -264,6 +292,7 @@ function Player() {
   },[current,station,online?.uid,original?.id])
   const setPlayback=useCallback((active:boolean)=>{
     const el=audio.current
+    if(ios){resume.current=active;void control(active?'play':'pause');return}
     if(!el || !el.src)return
     resume.current=active
     if(active)play(el)
@@ -316,7 +345,7 @@ function Player() {
     quiet()
     const el=audio.current
     if(!el || (!current && !station && !online)){openLibrary();return}
-    setPlayback(el.paused)
+    setPlayback(ios?!resume.current:el.paused)
   }
   const [repeat,setRepeat]=useState(0)
   const [shuffle,setShuffle]=useState(false)
@@ -341,7 +370,7 @@ function Player() {
   }
   const move=useCallback((step:number)=>{
     if(!tracks.length)return
-    if(tracks.length===1){transport.current?.seek(0);if(audio.current)audio.current.currentTime=0;return}
+    if(tracks.length===1){transport.current?.seek(0);if(ios)void control('seek',0);else if(audio.current)audio.current.currentTime=0;return}
     if(!shuffle){setIndex(i=>wrap(i+step,tracks.length));return}
     cursor.current=wrap(cursor.current+step,tracks.length)
     setIndex(order.current[cursor.current])
@@ -372,9 +401,38 @@ function Player() {
   const audible=video?view&&!blocked:playing
   latest.current={tracks,center:displayIndex}
   const track = displayIndex===safeIndex&&(localCopy||alternate)?(localCopy?library[localHit]:alternate):tracks[displayIndex]??tracks[safeIndex]
-  useMediaSession({audio,track:(current||station||online)?track:undefined,move,setPlayback})
+  const nativeItems:Song[]=ios?tracks.map((song,i)=>{
+    const slot=queue?.[i]??i
+    const file=files[slot]||(i===safeIndex?localCopy:undefined)
+    const item=cloud[slot-cloudStart]||(i===safeIndex?alternate:undefined)
+    return {id:ids[slot],title:song.title,artist:song.artist,file,remote:item?stream(item):undefined,radio:song===radio}
+  }):[]
+  useNative({items:nativeItems,id:video?'':ids[at]||'',art:tracks[safeIndex]?.art,repeat,shuffle,order,resume,playing:setPlaying,
+    select:id=>{
+      const i=nativeItems.findIndex(x=>x.id===id)
+      if(i<0)return
+      if(shuffle)cursor.current=order.current.indexOf(i)
+      setIndex(i)
+    },
+    finished:id=>{
+      const f=nativeItems.find(x=>x.id===id)?.file
+      if(!guest&&f&&record(f))inform('Ачивка получена! 100 прослушиваний одной песни')
+    },
+    fail:message=>{if(alternate&&original)skip(original.id);inform(message)}
+  })
+  const timeline=ios?<NativeTimeline id={ids[at]||''}/>:null
+  useMediaSession({audio,track:!ios&&(current||station||online)?track:undefined,move,setPlayback})
+
   return (
-    <main data-profile={fullPanel} data-hold-update={!!busy||!!unsaved||scan.since!==null} className={awards?'app-shell show-awards':'app-shell'}>
+    <>
+    <Garden landscape={garden.landscape} scene={garden.scene} playing={audible&&!fullPanel}/>
+    {launching&&<button className="launch" aria-label="deWibe · Пропустить заставку"
+      onClick={()=>showIntro(false)}
+      onAnimationEnd={e=>{if(e.target===e.currentTarget)showIntro(false)}}>
+      <span className="launch-wave"/><span className="launch-wave"/>
+      <span className="launch-name">deWibe</span>
+    </button>}
+    <main data-night={garden.scene==='night'} inert={launching} data-launch={launching} data-profile={fullPanel} data-hold-update={!!busy||!!unsaved||scan.since!==null} className={awards?'app-shell show-awards':'app-shell'}>
       <input hidden ref={picker} type="file" multiple accept="audio/*,.mp3,.flac,.wav,.m4a,.aac,.ogg,.opus,.mp4,.mov,.webm" onChange={e=>{
         if(e.target.files?.length){if(queue)switchSource('all');add(e.target.files)}
         e.target.value=''
@@ -393,7 +451,7 @@ function Player() {
         setAuto(v);try{localStorage.setItem('deWibe.match',v?'1':'0')}catch{}
       }} tracks={catalog} choose={searchSelect} onOpen={()=>{quiet();if(view)stopVideo()}}/>}
       <header className="top" inert={fullPanel}>
-        <Cat welcome={!!speech.welcome&&speech.visible} busy={fullPanel || speech.visible || !!scan.since} speak={woke=>speak(undefined,woke)} impatient={speech.visible&&speech.song!==undefined}/>
+        <Cat launching={launching} welcome={!!speech.welcome&&speech.visible} busy={launching || fullPanel || speech.visible || !!scan.since} speak={woke=>speak(undefined,woke)} impatient={speech.visible&&speech.song!==undefined}/>
         <div className="companion-bubble" role="status" aria-hidden={!speech.visible} inert={!speech.visible}>
           {speech?.song!==undefined?<span>Выбери уже что-нибудь! Как насчёт <button onClick={chooseSuggestion}>«{tracks[speech.song]?.title}»</button>?</span>:speech.welcome?'С возвращением!':speech.woke?'Я что, заснул?':'какое сегодня музыкальное настроение?'}
         </div>
@@ -433,7 +491,7 @@ function Player() {
              move(1)
            }}/>}
             inspectCovers={!awards&&!view} showCaptions={false}
-            loop wheel showReflection stageColor="#f4f4f5" pageColor="transparent"
+            loop wheel sway={0} showReflection stageColor={{plain:'#f4f4f5',night:'#19182f',day:'#e6e1ef',gold:'#f2dbc5',dusk:'#c3b4df'}[garden.scene]} pageColor="transparent"
             ariaLabel="Карусель песен" accent="#2979ff" style={{minHeight:0,aspectRatio:'auto'}} />:
            <div className="list-status" role="status">{remote&&yt.failed.includes(remote.id)?<button onClick={yt.reload}>Повторить загрузку</button> : 'Загружаю плейлист…'}</div>}
         </div>
@@ -442,9 +500,9 @@ function Player() {
           {track&&<div className="track-title" title={[track.artist,track.title].filter(Boolean).join(' — ')}>{track.artist && track.artist+' — '}{track.title}</div>}
         </div>
         {original&&(alternate||localCopy)?<div className="paired-rail">
-          <button onClick={()=>{stopVideo();audio.current?.pause();skip(original.id)}} title="Вернуться к YouTube">{localCopy?'На устройстве':'Audius'} · Вернуться к YouTube</button>
-          <Timeline audio={audio}/>
-        </div>:video?<VideoRail key={video.id} transport={transport} active={view}/>:<Timeline audio={audio}/>}
+          <button onClick={()=>{stopVideo();ios?void control('pause'):audio.current?.pause();skip(original.id)}} title="Вернуться к YouTube">{localCopy?'На устройстве':'Audius'} · Вернуться к YouTube</button>
+          {timeline??<Timeline audio={audio}/>}
+        </div>:video?<VideoRail key={video.id} transport={transport} active={view}/>:(timeline??<Timeline audio={audio}/>)}
         <div className="controls" inert={!tracks.length} onClickCapture={pressFeedback}>
           <button className="mode" aria-label="Перемешать" aria-pressed={shuffle} title="Перемешать" onClick={()=>setShuffle(s=>!s)}><Shuffle/></button>
           <button className="previous" data-scanning={scan.direction===-1} {...scan.handlers(-1)} aria-label="Предыдущий трек"><TransportIcon kind="previous"/></button>
@@ -459,16 +517,17 @@ function Player() {
         </div>
       </section>
 
-      {tab==='achievements'&&<Achievements best={guest?0:best} back={back}/>}
+      {tab==='achievements'&&<Achievements focus={awardFocus} collected={collected} best={guest?0:best} back={back}/>}
       {!guest&&tab==='profile'&&<Profile linkPage={linkPage} key={String(local)} tracks={catalog}
-        ids={ids} launch={launch} best={best} total={total}
-        awards={()=>setTab('achievements')} activeIndex={playing?(queue?.[safeIndex]??safeIndex):-1} choose={(order,i)=>{
+        ids={ids} launch={launch} best={best} total={total} collected={collected}
+        awards={i=>{focusAward(i);setTab('achievements')}} activeIndex={playing?(queue?.[safeIndex]??safeIndex):-1} choose={(order,i)=>{
           if(playing&&(order?.[i]??i)===(queue?.[safeIndex]??safeIndex))setPlayback(false)
           else playFromCatalog(order,i)
         }}/>}
-      <DockPanel unlock={unlockMix} audition={audition} playing={playing} radio={!current&&!online} guest={guest} change={changeGuest} tab={tab} title={tabs.find(item=>item.id===tab)!.label} audio={audio} open={openLibrary} launch={launch}/>
-      <DockNav onImport={()=>openLibrary()} items={tabs} value={tab} onChange={next=>{if(video&&next!=='music')stopVideo();showLinks(false);setTab(next)}} />
+      <DockPanel garden={garden} unlock={unlockMix} audition={audition} playing={playing} radio={!current&&!online} guest={guest} change={changeGuest} tab={tab} title={tabs.find(item=>item.id===tab)!.label} audio={audio} open={openLibrary} launch={launch}/>
+      <DockNav onImport={()=>openLibrary()} items={tabs} value={tab} onChange={next=>{if(video&&next!=='music')stopVideo();showLinks(false);if(next==='achievements')focusAward(0);setTab(next)}} />
       <small className="app-version">deWibe v{version}</small>
     </main>
+    </>
   )
 }

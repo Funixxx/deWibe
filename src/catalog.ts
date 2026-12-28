@@ -1,3 +1,4 @@
+import {server} from './ios'
 import {useEffect,useState,useRef} from 'react'
 
 export type Entry={uid:string,title:string,artist:string,art:string,duration:number}
@@ -39,7 +40,7 @@ export function matchIndex(song:Meta,items:Meta[]){
  return matches.length===1?matches[0]:-1
 }
 async function cloud(action:string,item?:Entry){
- const r=await fetch('/api/collection',{method:'POST',headers:{'content-type':'application/json','x-dewibe':'collection'},body:JSON.stringify({action,item})})
+ const r=await server('/api/collection',{method:'POST',headers:{'content-type':'application/json','x-dewibe':'collection'},body:JSON.stringify({action,item})})
  if(!r.ok)throw Error('collection')
  return r.json()
 }

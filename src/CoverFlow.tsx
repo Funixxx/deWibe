@@ -119,10 +119,9 @@ const CARD = 0.8745; // centre cover size / stage height
 const CARD_REFLECT = 0.74; // centre cover size / stage height with the reflection on
 const STAGE_CORNER = 0.1602; // superellipse extent / stage height
 const STAGE_CORNER_N = 2.65;
-const CORNER_C = 0.016; // centre cover corner extent / cover size
-const CORNER_C_N = 2.05;
 const CORNER_S = 0.019; // side cover corner extent / cover size
-const CORNER_S_N = 2.05;
+const CORNER_C = 0.016; // centre cover corner extent / cover size
+
 const SHIFT = 0.011; // the flow sits this many cover sizes right of the stage centre
 const PERSP = 2.5; // per-cover perspective distance, in cover sizes
 const SLOPE = 0.366; // top-edge slope of a side cover
@@ -219,7 +218,7 @@ function buildSide(spec: { h: number; edges: number[] }, free: number, angle=THE
   };
 }
 /* Motion: a critically damped lead that eases in, followed by a soft spring. */
-const LEAD = 15, SPRING = 13, DAMP = 0.745;
+const LEAD = 18, SPRING = 14, DAMP = 0.79;
 interface Motion { pos: number; vel: number; aim: number; aimVel: number }
 function integrate(m: Motion, target: number, h: number) {
   const a1 = -LEAD * LEAD * (m.aim - target) - 2 * LEAD * m.aimVel;
@@ -938,7 +937,7 @@ interface Layout {
 }
 const mobileAngle=48*Math.PI/180
 function mobileSide(free:number){
-  return buildSide({h:.464,edges:[.736,1.19,1.67,2.1]},free,mobileAngle)
+  return buildSide({h:.464,edges:[.64,1.13,1.68,2.22]},free,mobileAngle)
 }
 function computeLayout(W: number, H: number, reflect: boolean): Layout {
   const mobile=W<=680;
@@ -971,8 +970,56 @@ function pose(L: Layout, o: number, swayDeg: number) {
   const x = sgn * side.x(u);
   return { u, sgn, theta, k, x, e, fo };
 }
+// Only draw a placeholder if the original artwork fails to load.
+function SleevePreview({src,alt,refresh}:{src:string;alt:string;refresh:()=>void}){
+ const ref=React.useRef<HTMLCanvasElement>(null)
+ return <>
+   <img className="cover-source" src={src} draggable={false} alt={alt} onError={event=>{
+     event.currentTarget.hidden=true
+     const canvas=ref.current
+     if(canvas){paintArt(canvas,'meadow-hum',640,DEFAULT_FONT);canvas.hidden=false;refresh()}
+   }} onLoad={refresh}/>
+   <canvas ref={ref} className="cover-copy" hidden width={1} height={1} aria-hidden/>
+ </>
+}
+
+// Draw the actual outer columns of the projected sleeves in screen space.
+// The lens stays at the viewport edge while the queue passes through it.
+function paintLens(canvas:HTMLCanvasElement,L:Layout,sign:number,
+  cards:(HTMLDivElement|null)[],poses:Record<number,ReturnType<typeof pose>>,indices:number[]){
+ const ctx=canvas.getContext('2d')
+ if(!ctx)return
+ const w=canvas.width,h=canvas.height
+ ctx.clearRect(0,0,w,h)
+ const layers=indices.filter(i=>poses[i].sgn===sign&&poses[i].u<3.45&&poses[i].u>.45)
+   .sort((a,b)=>poses[b].u-poses[a].u)
+ for(const i of layers){
+   const q=poses[i], card=cards[i]
+   if(!card)continue
+   const source=card.querySelector<HTMLCanvasElement>('.sleeve canvas:not([hidden])')||
+     card.querySelector<HTMLImageElement>('.cover-source')
+   if(!source)continue
+   const W=source instanceof HTMLImageElement?source.naturalWidth:source.width
+   const H=source instanceof HTMLImageElement?source.naturalHeight:source.height
+   const size=Math.min(W,H)
+   if(!size)continue
+   const cos=Math.cos(q.theta),sin=Math.sin(q.theta)/PERSP
+   const center=L.cx+q.x*L.S
+   for(let j=0;j<w;j++){
+     const t=(j+.5)/w
+     const x=(sign<0?0:L.sw)-sign*L.sw*.145*(t+.018*(1-t)**2)
+     const dx=(x-center)*sign/L.S/q.k
+     const u=dx/(cos+dx*sin)
+     if(Math.abs(u)>.5||!Number.isFinite(u))continue
+     const height=h*q.k/(1-u*sin)*(1+.18*(1-t)**2.5)/1.5
+     const sx=(W-size)/2+(u*sign+.5)*size
+     ctx.drawImage(source,Math.min(W-1,sx), (H-size)/2,1,size,sign<0?j:w-j-1,(h-height)/2,1,height)
+   }
+ }
+}
+
 export function CoverFlow({
-  items = COVER_FLOW_ITEMS,
+  items:tracks = COVER_FLOW_ITEMS,
   index, scanSince=null, scanDirection=1, onScan,
   defaultIndex = 3,
   onIndexChange,
@@ -994,6 +1041,10 @@ export function CoverFlow({
   className,
   style,
 }: CoverFlowProps) {
+  // Small looping queues need a second visual copy at the opposite edge.
+  const count=tracks.length
+  const items=React.useMemo(()=>loop&&count>1&&count<6
+    ? Array.from({length:Math.ceil(6/count)*count},(_,i)=>tracks[i%count]) : tracks,[tracks,loop,count])
   const n = items.length;
   const controlled = index !== undefined;
   const start = n ? mod(Math.round(controlled ? (index as number) : defaultIndex), n) : 0;
@@ -1005,9 +1056,10 @@ export function CoverFlow({
   const rootRef = React.useRef<HTMLDivElement | null>(null);
   const stageRef = React.useRef<HTMLDivElement | null>(null);
   const probeRef = React.useRef<HTMLDivElement | null>(null);
+  const lenses=React.useRef<(HTMLCanvasElement|null)[]>([])
   const wrapRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   const cardRefs = React.useRef<(HTMLDivElement | null)[]>([]);
-  const clipRefs = React.useRef<(HTMLDivElement | null)[]>([]);
+
   const fadeRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   const floorRefs = React.useRef<(HTMLDivElement | null)[]>([]);
   const shadowRefs = React.useRef<(HTMLDivElement | null)[]>([]);
@@ -1016,7 +1068,7 @@ export function CoverFlow({
   const artRefs = React.useRef<(HTMLCanvasElement | null)[]>([]);
   const mirrorArtRefs = React.useRef<(HTMLCanvasElement | null)[]>([]);
   const [detail,inspect]=React.useState<number|null>(null)
-  const viewing=inspectCovers && detail!==null && detail===start && scanSince===null && !!items[detail]?.src
+  const viewing=inspectCovers && detail!==null && detail%count===start%count && scanSince===null && !!items[detail]?.src
   React.useEffect(()=>{
     if(!viewing){inspect(null);return}
     const close=(e:KeyboardEvent)=>{if(e.key==='Escape')inspect(null)}
@@ -1027,9 +1079,9 @@ export function CoverFlow({
     if(inspectCovers && items[i]?.src){
       clearTimeout(st.current.wheelTimer)
       inspect(viewing?null:i)
-    }else onSelect?.(i)
+    }else onSelect?.(i%count)
   }
-  const props = { items, n, controlled, index, scanSince, scanDirection, onScan, onIndexChange, onSelect, autoplay, interval, loop, sway, wheel, seconds, showReflection };
+  const props = { items, count, n, controlled, index, scanSince, scanDirection, onScan, onIndexChange, onSelect, autoplay, interval, loop, sway, wheel, seconds, showReflection };
   const P = React.useRef(props);
   P.current = props;
   const st = React.useRef({
@@ -1068,7 +1120,7 @@ export function CoverFlow({
     if (b > 0) setBaseline(b / 100);
   }, [font]);
   /* ---------- draw the artworks ---------- */
-  const itemsKey = items.map((it) => `${it.src || ""}|${it.art || ""}`).join(",");
+  const itemsKey = React.useMemo(() => items.map(it => it.src ? "" : it.art || "meadow-hum").join(","), [items]);
   const [dpr, setDpr] = React.useState(() => (typeof window !== "undefined" ? window.devicePixelRatio || 1 : 1));
   React.useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
@@ -1183,39 +1235,23 @@ export function CoverFlow({
         }
       }
       if (st.current.clipCache[i] !== clip || !wrap.style.clipPath) { wrap.style.clipPath = clip; st.current.clipCache[i] = clip; }
-      const fadeEl = fadeRefs.current[i];
-      if (fadeEl) fadeEl.style.opacity = String(Math.min(1, q.u)*(L.W<=680 ? .72 : 1));
-      const sh = shadowRefs.current[i];
-      if (sh) {
-        // A narrow contact shadow and a softer, offset penumbra as the cover turns.
-        const tilt = Math.sin(q.theta);
-        const lift = 1 - smooth(0, 1.6, q.u);
-        const dx = S * (.009 - q.sgn * tilt * .049);
-        sh.style.opacity = String(.58 + .42 * lift);
-        sh.style.boxShadow = `${dx*.35}px ${S*.012}px ${S*.022}px ${-S*.008}px #14243a30,
-          ${dx}px ${S*.039}px ${S*(.055+.018*tilt)}px ${-S*.017}px #1524392b,
-          ${dx*1.6}px ${S*.075}px ${S*.105}px ${-S*.024}px #1e324619`;
-        sh.style.setProperty('--cast', String(.38+lift*.62));
-        sh.style.setProperty('--angle', (-q.sgn*tilt*7)+'deg');
+      const side=smooth(0,1.25,q.u)
+      const tilt=q.sgn*Math.sin(q.theta)
+      const fadeEl=fadeRefs.current[i]
+      if(fadeEl) fadeEl.style.opacity=String(.17*side)
+      const sh=shadowRefs.current[i]
+      if(sh){
+        sh.style.opacity=String((1-.55*side)*(1-.24*turn))
+        sh.style.transform=`translate3d(${tilt*7+turn*3}%,${turn*2}%,0) scaleX(${1+.14*turn})`
+        sh.style.borderRadius = `${lerp(CORNER_C,CORNER_S,q.e)*S}px`
       }
-      const drift = st.current.reduced ? 0 : Math.sin(t*.85+i)*12;
       const bend = q.sgn*q.e;
-      card.style.setProperty('--beam', (28+bend*63+drift*1.65)+'%');
-      card.style.setProperty('--glint', (11+43*turn-drift*1.35)+'%');
-      card.style.setProperty('--rim', (91-bend*56-drift*1.6)+'%');
-      card.style.setProperty('--light', String(.16+.14*Math.sin(q.theta)+.12*turn));
-
+      card.style.setProperty('--beam', (28+bend*58)+'%');
+      card.style.setProperty('--light', String(.15+.09*Math.sin(q.theta)+.14*turn));
       const mir = mirrorRefs.current[i];
-      if (mir) mir.style.opacity = String(Math.max(0, 1 - q.u * 1.4));
-      const clipEl = clipRefs.current[i];
-      if (clipEl) {
-        const a = lerp(CORNER_C, CORNER_S, q.e) * S, nn = lerp(CORNER_C_N, CORNER_S_N, q.e);
-        const key = `${a.toFixed(1)}|${nn.toFixed(2)}`;
-        if (clipEl.dataset.k !== key) {
-          clipEl.dataset.k = key;
-          clipEl.style.clipPath = `path("${squircle(S, S, a, nn)}")`;
-          if (sh) sh.style.borderRadius = `${(a * 0.82).toFixed(1)}px`;
-        }
+      if(mir){
+        mir.style.opacity=String(.78-.48*side+.14*turn)
+        mir.style.transform=`skewX(${-tilt*17}deg) scaleY(${1-.19*side+.16*turn})`
       }
       if (cap) {
         const op = 1 - smooth(0, 0.26, q.u);
@@ -1224,6 +1260,9 @@ export function CoverFlow({
         cap.style.visibility = op > 0 ? "visible" : "hidden";
       }
     }
+    if(L.W<=680&&pr.count>1)lenses.current.forEach((canvas,j)=>{
+      if(canvas)paintLens(canvas,L,j===0?-1:1,cardRefs.current,poses,indices)
+    })
   }, [layout, n]);
   /* ---------- deterministic time (stills, tests, the card video) ---------- */
   const autoPos = (s: number, t: number, I: number) => {
@@ -1278,7 +1317,7 @@ export function CoverFlow({
         s.target=Math.round(s.pos)
         if(previous!==s.target){
           s.emitted=mod(s.target,pr.n)
-          pr.onScan?.(s.emitted)
+          pr.onScan?.(s.emitted%pr.count)
           setActive(s.emitted)
         }
       }else if (!s.dragging && now - s.wheelAt > 160) {
@@ -1339,7 +1378,7 @@ export function CoverFlow({
     s.autoAt = performance.now() + Math.max(0.4, pr.interval) * 1000;
     if (idx !== s.emitted) {
       s.emitted = idx;
-      pr.onIndexChange?.(idx);
+      pr.onIndexChange?.(idx%pr.count);
       if (!pr.controlled) setActive(idx);
       else setTimeout(() => bump((v) => v + 1), 0);
     }
@@ -1350,7 +1389,9 @@ export function CoverFlow({
     if (!controlled || !n) return;
     const s = st.current;
     if(scanSince!==null){s.kick();return}
-    const want = mod(Math.round(index as number), n);
+    const requested=mod(Math.round(index as number),count)
+    const want=n===count ? requested : s.emitted%count===requested ? s.emitted :
+      mod(s.emitted+mod(requested-s.emitted+count/2,count)-count/2,n)
     setActive(want);
     if (mod(s.target, n) === want && s.emitted === want) return;
     const base = Math.round(s.pos);
@@ -1415,7 +1456,7 @@ export function CoverFlow({
         if(inspectCovers){
           if(t!==s.target){if(e.pointerType==='touch')tick();request(t)}
           else if(Math.abs(s.pos-t)<.45)chooseCover(s.downCard)
-        }else if (t === s.target && Math.abs(s.pos - s.target) < 0.5) P.current.onSelect?.(mod(t, n));
+        }else if (t === s.target && Math.abs(s.pos - s.target) < 0.5) P.current.onSelect?.(mod(t, count));
         else {if(e.pointerType==="touch")tick();request(t);}
       }
       return;
@@ -1565,8 +1606,8 @@ export function CoverFlow({
                     <div className="shadow" aria-hidden ref={el => {shadowRefs.current[i]=el}} style={{position:"absolute",inset:1}} />
                     {showReflection && (
                       <div ref={(el) => { mirrorRefs.current[i] = el; }} aria-hidden className="floor-glow"
-                        style={{filter:`blur(${Math.max(3,S*.021)}px)`,opacity:0}}>
-                        <div style={{transform:`perspective(${S*.78}px) rotateX(63deg) scaleY(-1)`}}>
+                        style={{filter:`blur(${Math.max(2,S*.021)}px)`,opacity:0}}>
+                        <div style={{transform:`perspective(${S*.79}px) rotateX(42deg)`}}>
                           {it.src ? <img decoding="async" src={it.src} alt="" draggable={false}/> :
                            <canvas ref={(el) => { mirrorArtRefs.current[i] = el; }} />}
                         </div>
@@ -1594,9 +1635,9 @@ export function CoverFlow({
                     <div className="cf-object" style={viewing && detail===i?{
                       transform:`translateY(${L.sh*.062}px) scale(${Math.min(1.19,L.sh*.91/S,L.sw*.86/S)})`
                     }:undefined}>
-                    <div className="sleeve" ref={(el) => { clipRefs.current[i] = el; }} style={{ position: "absolute", inset: 0, overflow: "hidden", background: "transparent" }}>
+                    <div className="sleeve" style={{ borderRadius:S*CORNER_C, position: "absolute", inset: 0, overflow: "hidden", background: "transparent" }}>
                       {it.src ? (
-                        <img decoding="async" src={it.src} alt={it.alt ?? it.title} draggable={false} style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
+                        <SleevePreview key={it.src} src={it.src} alt={it.alt ?? it.title} refresh={()=>st.current.kick()}/>
                       ) : (
                         <canvas ref={(el) => { artRefs.current[i] = el; }} role="img" aria-label={it.alt ?? it.title} style={{ width: "100%", height: "100%", display: "block" }} />
                       )}
@@ -1611,6 +1652,11 @@ export function CoverFlow({
                 </div>
               ))}
             </div>
+            {L.W<=680&&count>1&&[0,1].map(j=>
+              <canvas aria-hidden key={j} className={'rim-lens '+(j?'right':'left')}
+                ref={el=>{lenses.current[j]=el}} width={Math.ceil(L.sw*.18)} height={Math.ceil(S*2)}
+                style={{top:L.cy-.75*S,height:1.5*S}}/>
+            )}
             {showCaptions && (
               <div aria-hidden style={{ position: "absolute", inset: 0, zIndex: 2001, pointerEvents: "none" }}>
                 {slots.map(i=>[items[i],i] as const).map(([it,i]) => (
@@ -1635,7 +1681,7 @@ export function CoverFlow({
         width:Math.max(200,S),height:Math.max(200,S)
       }}>{centerMedia}</div>}
       <div aria-live="polite" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>
-        {cur ? `${cur.title}${cur.subtitle ? `, ${cur.subtitle}` : ""}. ${active + 1} из ${n}` : ""}
+        {cur ? `${cur.title}${cur.subtitle ? `, ${cur.subtitle}` : ""}. ${active%count + 1} из ${count}` : ""}
       </div>
     </div>
   );

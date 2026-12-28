@@ -1,5 +1,6 @@
+import {ios} from './ios'
 import {filmGrain} from "./grain"
-import mark from "./deWibe.png?inline"
+import mark from "./deWibe.png"
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import App from './App'
@@ -14,7 +15,7 @@ filmGrain()
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode><App /></React.StrictMode>
 )
-if(import.meta.env.PROD && 'serviceWorker' in navigator){
+if(!ios && import.meta.env.PROD && 'serviceWorker' in navigator){
  const sw=navigator.serviceWorker
  let pending=false,loading=false
  const entry=new URL(import.meta.url).pathname

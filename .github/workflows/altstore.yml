@@ -1,0 +1,26 @@
+name: deWibe AltStore
+on:
+  push:
+    branches: [ios-0.10.12]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  ipa:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: xcodebuild -version && npm ci --no-audit --no-fund
+      - run: bash scripts/ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deWibe-AltStore
+          path: output/deWibe-*.ipa*
+          if-no-files-found: error
+          retention-days: 14

@@ -1,9 +1,12 @@
+import {ios} from './ios'
+import {Haptics,ImpactStyle} from '@capacitor/haptics'
 let last=-Infinity
 let label:HTMLLabelElement|undefined
 export function tick(){
  const now=performance.now()
  if(now-last<45)return
  last=now
+ if(ios){void Haptics.impact({style:ImpactStyle.Light}).catch(()=>{});return}
  try{
   if(typeof navigator.vibrate==='function'){navigator.vibrate(9);return}
   // Older WebKit versions provide tactile feedback for native switches.

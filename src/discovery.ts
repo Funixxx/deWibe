@@ -1,3 +1,4 @@
+import {server} from './ios'
 import {normalizeName,searchCatalog,songInfo,type Entry} from './catalog'
 type Recording={title:string,artist:string,art:string,duration?:number}
 type Service='Apple Music'|'Deezer'
@@ -14,7 +15,7 @@ export async function lookup(service:typeof names[number],term:string,signal:Abo
  const query=encodeURIComponent(term)
  const apple=service==='Apple Music'
  const country=/[а-яё]/i.test(term)?'ru':'us'
- const response=await fetch(apple?'https://itunes.apple.com/search?term='+query+'&media=music&entity=song&country='+country+'&limit=25':'/api/deezer?q='+query,{signal,credentials:apple?'omit':'same-origin',referrerPolicy:'no-referrer'})
+ const response=await server(apple?'https://itunes.apple.com/search?term='+query+'&media=music&entity=song&country='+country+'&limit=25':'/api/deezer?q='+query,{signal,credentials:apple?'omit':'same-origin',referrerPolicy:'no-referrer'})
  if(!response.ok)throw Error(service)
  const json=await response.json()
  const rows=apple?json.results:json.data

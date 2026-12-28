@@ -1,0 +1,56 @@
+/* Move the real mascot to the lockup, then land it in its own grid cell. */
+.launch, .app-shell[data-launch=true] .top{
+ --stage:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+ --intro:1840ms;
+}
+.app-shell[data-launch=true] .top{
+ z-index:8001;pointer-events:none;transition:none;
+ animation:mascot-arrive var(--intro) both;
+}
+.launch{
+ position:fixed;inset:0;z-index:8000;border:none;padding:0;
+ background:radial-gradient(ellipse 52% 38% at 50% 44%,#fff 0%,#edf1f8 60%,#f4f4f5 100%);
+ color:#101014;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+ animation:curtain var(--intro) both
+}
+.launch-name{
+ position:absolute;top:calc(env(safe-area-inset-top) + var(--stage)*.42 + min(23vw,10.3svh,150px));
+ left:50%;translate:-50% 0;font:500 clamp(31px,min(10vw,6svh),76px)/1.2 DrukLocal,Unbounded,sans-serif;
+ letter-spacing:-.065em;white-space:nowrap;padding:0 .09em .12em 0;
+ background:linear-gradient(112deg,#0b0b0d 37%,#555b65 46%,#bcc8db 49%,#505663 52%,#0b0b0d 60%) 100% 0/320% 100%;
+ background-clip:text;-webkit-background-clip:text;color:transparent;
+ animation:signature var(--intro) both
+}
+.launch-wave{
+ position:absolute;top:calc(env(safe-area-inset-top) + var(--stage)*.42);
+ left:50%;translate:-50% -50%;width:min(72vw,39svh,500px);aspect-ratio:1;
+ border-radius:50%;border:1px solid #839cc261;box-shadow:0 0 18px #9fb3d524,inset 0 0 12px #fff;
+ animation:launch-wave 970ms .13s cubic-bezier(.16,.62,.27,1) both;
+}
+.launch-wave+.launch-wave{animation-delay:.26s}
+@keyframes launch-wave{
+ 0%{opacity:0;scale:.32}20%{opacity:.82}100%{opacity:0;scale:1.24}
+}
+@keyframes mascot-arrive{
+ 0%{opacity:0;transform:translateY(calc(var(--stage)*.28)) scale(.76) rotate(-8deg);animation-timing-function:cubic-bezier(.17,.8,.24,1)}
+ 20%{opacity:1;transform:translateY(calc(var(--stage)*.339)) scale(1.95,1.76) rotate(3deg);animation-timing-function:ease-out}
+ 32%{transform:translateY(calc(var(--stage)*.335)) scale(1.86) rotate(-1deg)}
+ 61%{transform:translateY(calc(var(--stage)*.33)) scale(1.86);animation-timing-function:cubic-bezier(.65,0,.2,1)}
+ 94%{transform:translateY(-3px) scale(.98);animation-timing-function:ease-out}
+ 100%{transform:none}
+}
+@keyframes signature{
+ 0%,13%{opacity:0;transform:translateY(12px) scale(.93);background-position:100% 0}
+ 31%{opacity:1;transform:none;background-position:100% 0}
+ 60%{opacity:1;transform:none;background-position:0 0}
+ 74%,100%{opacity:0;transform:translateY(-9px) scale(.97);background-position:0 0}
+}
+@keyframes curtain{0%,78%{opacity:1}100%{opacity:0}}
+.app-shell[data-launch=true] .sleep-eyes{animation:launch-blink var(--intro) both}
+@keyframes launch-blink{0%,38%,48%,100%{opacity:0}40%,46%{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+ .launch,.app-shell[data-launch=true] .top{--intro:520ms}
+ .launch-wave,.app-shell[data-launch=true] .sleep-eyes{display:none}
+ .launch-name{animation:none}
+ .app-shell[data-launch=true] .top{animation:curtain var(--intro) both;transform:translateY(calc(var(--stage)*.335)) scale(1.86)}
+}

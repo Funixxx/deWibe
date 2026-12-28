@@ -10,3 +10,5 @@ dist/
 
 /public/wibe.mp3
 /public/covers/wibe.jpg
+dist-ios/
+/output/

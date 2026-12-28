@@ -2,15 +2,15 @@ import {listKey,localLists,readLocalLists} from './flowLists'
 import PlaylistLinks from './PlaylistLinks'
 import {useEffect,useRef,useState} from 'react'
 import {ArrowLeft,ArrowUpRight,Disc3,CalendarDays,Camera,Check,ChevronRight,Headphones,Pencil,Play,Pause,Plus} from 'lucide-react'
-import {drawCone} from './cone'
-import cat from './cat.png?inline'
+import {drawCone,drawStar} from './cone'
+import cat from './cat.png'
 import GlassFolder from './components/ui/glass-folder-cards'
 import './profile.css'
 
 type Track={title:string,artist:string,art:string}
 type List={name:string,keys:string[]}
 import {initialPerson,loadPerson,savePerson,picture} from './profileStorage'
-type Props={linkPage:boolean,launch:(id:string)=>void,activeIndex:number,tracks:Track[],ids:string[],best:number,total:number,awards:()=>void,choose:(order:number[]|null,index:number)=>void}
+type Props={linkPage:boolean,launch:(id:string)=>void,activeIndex:number,tracks:Track[],ids:string[],best:number,total:number,collected:number,awards:(i:number)=>void,choose:(order:number[]|null,index:number)=>void}
 const key='deWibe.profile.v1'
 function read<T,>(name:string,fallback:T):T{
  try{return JSON.parse(localStorage.getItem(name)||'null')??fallback}catch{return fallback}
@@ -19,9 +19,9 @@ const year=new Date().getFullYear()
 function Portrait({photo}:{photo:string}){
  return <span className="portrait"><img src={photo||cat} className={photo?'':'default-cat'} alt=""/></span>
 }
-function Cone(){
+function Thumbnail({draw}:{draw:typeof drawCone}){
  const ref=useRef<HTMLCanvasElement>(null)
- useEffect(()=>{if(ref.current)drawCone(ref.current,-.48,.26)},[])
+ useEffect(()=>{if(ref.current)draw(ref.current,-.48,.26)},[draw])
  return <canvas width={168} height={168} ref={ref}/>
 }
 function amount(n:number,forms:string[]){
@@ -45,7 +45,7 @@ function PlaylistFolder({list,tracks,expanded=false,onOpen,onPlay}:{list:Playlis
    onOpenChange={open=>{if(open)onOpen?.()}} onFileSelect={(_,i)=>onPlay?.(i)}/>
  </div>
 }
-export default function Profile({linkPage,launch,activeIndex,tracks,ids,best,total,awards,choose}:Props){
+export default function Profile({linkPage,launch,activeIndex,tracks,ids,best,total,collected,awards,choose}:Props){
  const [person,setPerson]=useState(initialPerson)
  const [draft,setDraft]=useState(person)
  const [page,show]=useState<'home'|'edit'|'list'|'create'|'youtube'>(linkPage?'youtube':'home')
@@ -100,10 +100,15 @@ export default function Profile({linkPage,launch,activeIndex,tracks,ids,best,tot
   <div className="pf-lists">
    {lists.map((list,i)=><PlaylistFolder key={i} list={list} tracks={tracks} onOpen={()=>openList(i)}/>)}
   </div>
-  <div className="pf-heading"><h3>Достижения</h3><button className="pf-icon" aria-label="Открыть достижения" onClick={awards}><ArrowUpRight size={18}/></button></div>
-  <button className="pf-award" onClick={awards}>
-   <Cone/><span><strong>Прослушать одну песню 100 раз</strong>
+  <div className="pf-heading"><h3>Достижения</h3><button className="pf-icon" aria-label="Открыть достижения" onClick={()=>awards(0)}><ArrowUpRight size={18}/></button></div>
+  <button className="pf-award" onClick={()=>awards(0)}>
+   <Thumbnail draw={drawCone}/><span><strong>Прослушать одну песню 100 раз</strong>
     <span className="pf-progress"><progress value={Math.min(best,100)} max={100}/>{best>=100?'Получено':best+' / 100'}</span>
+   </span><ChevronRight size={16}/>
+  </button>
+  <button className="pf-award collector" onClick={()=>awards(1)}>
+   <Thumbnail draw={drawStar}/><span><strong>Коллекционер</strong>
+    <span className="pf-progress"><progress aria-label="Собрать 100 треков" value={collected} max={100}/>{collected>=100?'Получено':collected+' / 100'}</span>
    </span><ChevronRight size={16}/>
   </button>
  </>:<>

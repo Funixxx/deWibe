@@ -14,7 +14,7 @@ type Props={
 export function InteractiveTiltCard({image,onClose,tiltFactor=15,glareIntensity=.21,glareSize=67,perspective=900,borderRadius=5}:Props){
  const gesture=React.useRef<{id:number,x:number,y:number,moved:boolean}|null>(null)
  const reduced=useReducedMotion()
- const spring={stiffness:300,damping:27,mass:.78}
+ const spring={stiffness:335,damping:28,mass:.74}
  const x=useSpring(0,spring),y=useSpring(0,spring),shine=useSpring(0,spring)
  const rotateX=useTransform(y,n=>-n*tiltFactor)
  const rotateY=useTransform(x,n=>n*tiltFactor)

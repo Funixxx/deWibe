@@ -18,8 +18,8 @@ export function pressFeedback(event:MouseEvent<HTMLElement>){
   icon.animate([
     {transform:from,easing:'ease-out'},
     {transform:transform(-.1,cat?1.04:.95,.9),offset:.14,easing:'cubic-bezier(.2,.6,.35,1)'},
-    {transform:transform(1,direction?1.1:1.04,cat?1.1:1.045),offset:.44,easing:'ease-in-out'},
+    {transform:transform(1,direction?1.1:1.04,cat?1.1:1.045),offset:.41,easing:'ease-in-out'},
     {transform:transform(-.12,.99,1),offset:.81,easing:'ease-out'},
     {transform:transform(0,1,1)}
-  ],{id:'press',duration:cat?440:340})
+  ],{id:'press',duration:cat?440:direction?295:320})
 }

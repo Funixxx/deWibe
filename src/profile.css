@@ -73,3 +73,7 @@
 .cover-picker:before{content:'';position:absolute;inset:0;background:#0006;z-index:-1}
 .profile .remove-cover{justify-self:center;color:#ddd;font-size:13px;padding:4px 12px}
 .profile .pf-song[aria-current=true]{color:#a6d9ff}
+
+.profile .pf-award.collector{margin-top:8px;background:linear-gradient(115deg,#273346,#202022 52%)}
+.collector .pf-progress progress::-webkit-progress-value{background:#a6ceff}
+.collector .pf-progress progress::-moz-progress-bar{background:#a6ceff}

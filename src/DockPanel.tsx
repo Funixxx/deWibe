@@ -1,3 +1,6 @@
+import {ios,native,nativeAudio} from './ios'
+import {Transfer} from './Transfer'
+import {GardenPicker,type GardenState} from './Garden'
 import PlaylistLinks from './PlaylistLinks'
 import {useEffect,useRef,useState,type PointerEvent,type RefObject} from 'react'
 import {Play,Pause,RotateCcw,AudioLines,BrickWall,CassetteTape,RadioTower,LibraryBig,ChevronRight,LogOut,UserRound,FolderPlus,ArrowLeft} from 'lucide-react'
@@ -13,10 +16,10 @@ const modes=[
  ['tape','Кассета',CassetteTape,'Мягкое искажение и лёгкое плавание ленты']
 ] as const
 type Account={guest:boolean,change:(guest:boolean)=>void}
-type SettingsProps=Account & {open:()=>void,launch:(id:string)=>void}
+type SettingsProps=Account & {garden:GardenState,open:()=>void,launch:(id:string)=>void}
 type Props=SettingsProps & {playing:boolean,radio:boolean,audition:()=>void,unlock:RefObject<(()=>void)|null>,tab:string,title:string,audio:RefObject<HTMLAudioElement|null>}
 
-function Settings({guest,change,open,launch}:SettingsProps){
+function Settings({garden,guest,change,open,launch}:SettingsProps){
  const [page,show]=useState<'main'|'service'|'exit'>('main')
  if(page!=='main')return <>
   <button className="mix-back" onClick={()=>show('main')}><ArrowLeft size={18}/>Настройки</button>
@@ -33,6 +36,14 @@ function Settings({guest,change,open,launch}:SettingsProps){
  </>
  return <>
   <div className="mix-heading"><h2>Настройки</h2><small>Бета</small></div>
+  <GardenPicker {...garden}/>
+  {ios&&<button className="mix-row" onClick={()=>native.login().then(()=>{change(false);window.dispatchEvent(new Event('focus'))}).catch(()=>alert('Не удалось подтвердить вход на сервер deWibe'))}><UserRound/>Войти на сервер deWibe<ChevronRight/></button>}
+  {ios&&<button className="mix-row" onClick={()=>{
+    if(!confirm('Переключить движок и перезапустить плеер? Для фонового режима выбери нативный звук. Для эффектов на онлайн-треках доступен Web Audio.'))return
+    localStorage.setItem('deWibe.webAudio',nativeAudio?'1':'0')
+    location.reload()
+  }}><AudioLines/>{nativeAudio?'Звук iOS · фоновый режим':'Web Audio · эффекты онлайн'}<ChevronRight/></button>}
+  <Transfer/>
   <h3>Музыка</h3>
   <button className="mix-row" onClick={()=>show('service')}><LibraryBig/>Подключить медиатеку<ChevronRight/></button>
   <button className="mix-row" onClick={open}><FolderPlus/>Добавить файлы<ChevronRight/></button>
@@ -59,6 +70,7 @@ export default function DockPanel({tab,title,audio,playing,radio,audition,unlock
  const pending=useRef(0)
  const changed=mix.scene!=='clean'||mix.levels.some(Boolean)
  function apply(next:Mix){
+  if(nativeAudio){void native.configure(next).then(()=>setError(false),()=>setError(true));return}
   const el=audio.current
   if(!el)return
   try{
