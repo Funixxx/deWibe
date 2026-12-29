@@ -1,10 +1,10 @@
-# deWibe · iOS 0.10.12
+# deWibe · iOS 0.10.13
 
 Отдельная сборка для iPhone на Capacitor 8.7.2. Интерфейс взят из веб-релиза 0.10.12 (b1b7246). Веб-сайт при сборке не меняется.
 
 ## Установка через AltStore Classic
 
-1. В GitHub Actions открой успешный запуск deWibe AltStore и скачай артефакт deWibe-AltStore. Распакуй ZIP. Для установки нужен файл deWibe-0.10.12.ipa.
+1. В GitHub Actions открой успешный запуск deWibe AltStore и скачай артефакт deWibe-AltStore. Распакуй ZIP. Для установки нужен файл deWibe-0.10.13.ipa.
 2. Передай IPA на iPhone в «Файлы». Запусти AltServer на компьютере и обеспечь подключение iPhone к нему.
 3. Открой AltStore Classic → My Apps → + и выбери IPA. Дождись подписи и установки. Не передавай пароль Apple в GitHub.
 4. Для последующих обновлений используй тот же Apple ID. Следи за сроком подписи в AltStore.

@@ -56,7 +56,7 @@ function useRailMotion(target:number|null,active:number,count:number,reduced:boo
    const weights=Array.from({length:count},(_,i)=>target===null?0:Math.exp(-1.65*(i-target)**2))
    const growth=weights.map((w,i)=>target===null?(i===active ? .075 : 0):.34*w)
    const shifts=target===null?weights:offsets(growth)
-   const goals=growth.map((w,i)=>[shifts[i],target===null?(i===active ? .09 : 0):.36*weights[i],w])
+   const goals=growth.map((w,i)=>[shifts[i],.36*weights[i],w])
    const cur=state.current
    let frame=0
    function step(now:number){

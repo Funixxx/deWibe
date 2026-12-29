@@ -1,7 +1,7 @@
 name: deWibe AltStore
 on:
   push:
-    branches: [ios-0.10.12]
+    branches: [ios-0.10.13]
   workflow_dispatch:
 permissions:
   contents: read
@@ -18,9 +18,37 @@ jobs:
           node-version: 24
       - run: xcodebuild -version && npm ci --no-audit --no-fund
       - run: bash scripts/ipa.sh
+      - name: Check iPhone version and identity
+        run: |
+          unzip -p output/deWibe-0.10.13.ipa Payload/App.app/Info.plist > "$RUNNER_TEMP/info.plist"
+          test "$(plutil -extract CFBundleShortVersionString raw "$RUNNER_TEMP/info.plist")" = 0.10.13
+          test "$(plutil -extract CFBundleIdentifier raw "$RUNNER_TEMP/info.plist")" = app.dewibe.player
+          test "$(plutil -extract CFBundleVersion raw "$RUNNER_TEMP/info.plist")" = 1013
       - uses: actions/upload-artifact@v4
         with:
           name: deWibe-AltStore
           path: output/deWibe-*.ipa*
           if-no-files-found: error
           retention-days: 14
+  publish:
+    needs: ipa
+    if: github.ref == 'refs/heads/ios-0.10.13' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: deWibe-AltStore
+      - name: Publish verified IPA to Loader
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          file=deWibe-0.10.13.ipa
+          sha256sum -c "$file.sha256"
+          gh release create v0.10.13 "$file" "$file.sha256" --target "$GITHUB_SHA" --latest --title 'deWibe 0.10.13 · iOS' --notes 'Активная иконка дока теперь на одной линии с остальными. Увеличение и анимация при касании сохранены. IPA без подписи, для обновления нужна подпись той же команды Apple.'
+          digest=$(gh api "repos/$GH_REPO/releases/latest" --jq '.assets[] | select(.name=="deWibe-0.10.13.ipa") | .digest')
+          test "$digest" = "sha256:$(sha256sum "$file" | cut -d' ' -f1)"
+          echo "Loader verified $digest"

@@ -8,7 +8,7 @@ fi
 if [[ -x node_modules/.bin/cap ]]; then npm run ios:sync
 else test -s ios/App/App/public/index.html || { echo 'Run npm ci first'; exit 1; }
 fi
-VERSION=$(node -p "require('./package.json').version" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Print :version' package.json 2>/dev/null || echo 0.10.12)
+VERSION=$(node -p "require('./package.json').version" 2>/dev/null || /usr/libexec/PlistBuddy -c 'Print :version' package.json 2>/dev/null || echo 0.10.13)
 out="$PWD/output"
 mkdir -p "$out"
 tmp=$(mktemp -d)
