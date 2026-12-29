@@ -37,7 +37,7 @@ def reveal(folder,settings):
     subprocess.Popen([str(Path(os.environ['WINDIR'])/'explorer.exe'),'/select,',str(path)])
 
 
-def transfer(folder,settings):
+def transfer(folder,settings,action=None,serial=None):
     cfg=settings.get('side')
     require(cfg,'Выбери Sideloadly.exe в настройках.')
     exe=Path(cfg['exe'])
@@ -47,9 +47,13 @@ def transfer(folder,settings):
     require(pkg,'Сначала проверь обновления.')
     path=stage(folder,pkg)
     helper=Path(__file__).with_name('Transfer.exe')
+    args=[str(helper),str(exe),str(path)]
+    if action:
+        require(action in ('--probe','--start') and serial, 'Сначала привяжи iPhone.')
+        args.extend([action,serial])
     subprocess.Popen([str(exe)],cwd=exe.parent)
     try:
-        proc=subprocess.run([str(helper),str(exe),str(path)],timeout=26)
+        proc=subprocess.run(args,timeout=40)
     except subprocess.TimeoutExpired:
         raise Stop('Передача не подтверждена. Проверь окно Sideloadly.')
     require(proc.returncode==0,{
@@ -58,6 +62,10 @@ def transfer(folder,settings):
         5:'Окно выбора не появилось. Нажми «Скопировать путь», затем значок IPA и Ctrl+V.',
         6:'Не распознал окно выбора. Нажми «Скопировать путь» и вставь в поле имени файла.',
         7:'Не удалось подтвердить выбор. Проверь имя IPA и нажми «Открыть».',
+        11:'Не удалось сверить имя IPA в Sideloadly. Start не нажат.',
+        12:'Проверь выбранный iPhone в Sideloadly. Его ID не подтверждён.',
+        13:'Кнопка Start недоступна или не распознана. Проверь окно Sideloadly.',
+        14:'Данные в окне изменились. Автозапуск остановлен.',
         8:'Windows запретила доступ к окну. Запусти обе программы с обычными правами.'
     }.get(proc.returncode,'Не удалось передать IPA. Открой файл через «Показать IPA».'))
 
@@ -76,15 +84,24 @@ def handoff(folder,settings,phone,manual,save):
         return None
     if not manual and settings.get('failed_drop')==pkg['digest']:
         return 'Повтори передачу по кнопке «Обновить» или открой IPA вручную.'
-    if not manual and pending:
+    if pending and (not manual or pending.get("started")):
+        if pending.get('started'):
+            return 'Жду подтверждения версии '+pending['version']+'. Проверь запросы Sideloadly.'
         return 'Жду версию '+pending['version']+' на iPhone. Проверь Start в Sideloadly.'
+    auto=bool(settings.get('auto_start') and settings.get('side_auto') and pkg.get('source')=='github')
+    if auto:
+        if settings.get('attempt')==pkg['digest']:
+            return 'Запуск уже запрашивался. Проверь результат в Sideloadly.'
+        settings['attempt']=pkg['digest']
+        save()
     try:
-        transfer(folder,settings)
+        transfer(folder,settings,'--start' if auto else None,phone['udid'])
     except (Stop,OSError):
         settings['failed_drop']=pkg['digest']
         save()
         raise
     settings.pop('failed_drop',None)
-    settings['sent']=dict(version=pkg['version'],digest=pkg['digest'])
+    settings['sent']=dict(started=auto,version=pkg['version'],digest=pkg['digest'])
     save()
+    if auto:return 'Start запрошен. Жду подтверждения с iPhone.'
     return 'Проверь IPA и нажми Start в Sideloadly.'

@@ -148,7 +148,7 @@ def github(folder, minimum):
         path = Path(temp)/'download.ipa'
         with path.open('wb') as out:
             fetch(url, LIMIT, out)
-        return cache(path, folder, digest[7:], v)
+        return dict(cache(path, folder, digest[7:], v), source='github')
 
 
 def identity(phone, saved):

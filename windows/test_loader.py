@@ -129,3 +129,38 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('sent',self.settings)
         self.assertIn('Повтори',send())
         launch.assert_called_once()
+
+    @patch('sideload.subprocess.run')
+    @patch('sideload.subprocess.Popen')
+    def test_auto_start_once(self,launch,drop):
+        send=self.setup_side()
+        drop.return_value.returncode=0
+        self.settings['auto_start']=True
+        self.settings['package']['source']='github'
+        self.assertIn('Start запрошен',send())
+        self.assertEqual(drop.call_args.args[0][-2:],['--start','demo'])
+        self.assertIn('Жду',send())
+        self.settings.pop('sent')
+        self.assertIn('уже',send())
+        drop.assert_called_once()
+
+    @patch('sideload.subprocess.run')
+    @patch('sideload.subprocess.Popen')
+    def test_import_never_starts(self,launch,drop):
+        send=self.setup_side()
+        drop.return_value.returncode=0
+        self.settings['auto_start']=True
+        send()
+        self.assertNotIn('--start',drop.call_args.args[0])
+
+    def test_multiple_profiles(self):
+        from types import SimpleNamespace
+        def profile(t):
+            return SimpleNamespace(plist=dict(Entitlements={'application-identifier':'T.b'},
+                ProvisionedDevices=['ABC-123'],ExpirationDate=datetime.fromtimestamp(t,timezone.utc)))
+        t=int(time.time())
+        p=[profile(t-1),profile(t+100)]
+        self.assertEqual(device.profile_dates(p,'T','b','abc123')[0],t+100)
+        p.append(profile(t+200))
+        self.assertIsNone(device.profile_dates(p,'T','b','abc123')[0])
+        self.assertIn('несколько',device.profile_dates(p,'T','b','abc123')[1])

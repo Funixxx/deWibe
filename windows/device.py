@@ -1,4 +1,5 @@
 import asyncio
+import time
 import base64
 import secrets
 import subprocess
@@ -9,6 +10,29 @@ from pymobiledevice3.services.installation_proxy import InstallationProxyService
 from pymobiledevice3.services.misagent import MisagentService
 from cryptography.hazmat.primitives.serialization import pkcs12, BestAvailableEncryption, Encoding
 from engine import ORIGINAL, require, version, expiration, check_profile, sha, profile_info, update
+
+
+def serial_key(value):
+    return value.replace('-','').lower()
+
+
+def profile_dates(profiles,team,bundle,serial):
+    dates=set()
+    for profile in profiles:
+        try:
+            data=profile.plist
+            key=data.get('Entitlements',{}).get('application-identifier')
+            if key!=team+'.'+bundle:continue
+            if not any(serial_key(x)==serial_key(serial) for x in data.get('ProvisionedDevices',[])):continue
+            dates.add(expiration(data))
+        except (KeyError,AttributeError,TypeError,ValueError):
+            continue
+    active=sorted(x for x in dates if x>time.time())
+    if len(active)>1:
+        return None,'от '+time.strftime('%d.%m.%Y',time.localtime(active[0]))+' (несколько)'
+    if active:return active[0],''
+    if dates:return max(dates),''
+    return None,'Нет совпадения'
 
 
 class Phone:
@@ -31,17 +55,13 @@ class Phone:
         require(team and isinstance(team,str), 'iOS не сообщила Team ID. Обновление приостановлено.')
         v = app.get('CFBundleShortVersionString')
         version(v)
-        dates = set()
         try:
             async with MisagentService(self.client) as service:
-                for p in await service.copy_all():
-                    data = p.plist
-                    if data.get('Entitlements',{}).get('application-identifier') == team+'.'+bundle and self.serial in data.get('ProvisionedDevices',[]):
-                        dates.add(expiration(data))
+                profiles=await asyncio.wait_for(service.copy_all(),6)
+                expiry,note=profile_dates(profiles,team,bundle,self.serial)
         except Exception:
-            dates.clear()
-        return dict(udid=self.serial,bundle=bundle,team=team,version=v,
-                    expiry=dates.pop() if len(dates)==1 else None)
+            expiry,note=None,'Нет ответа iOS'
+        return dict(udid=self.serial,bundle=bundle,team=team,version=v,expiry=expiry,expiry_note=note)
 
     async def install(self, path):
         async with InstallationProxyService(self.client) as service:
@@ -80,24 +100,40 @@ async def sync(folder,settings,bind,report,show,save,manual=False):
     from sideload import handoff
     if not bind and not settings.get('phone'):
         return 'Подключи iPhone по USB и нажми «Привязать».'
-    devices=await list_devices()
-    matches=[d for d in devices if (d.is_usb if bind else d.serial==settings['phone']['udid'])]
+    for delay in (0,1,2):
+        if delay:await asyncio.sleep(delay)
+        try:
+            devices=await asyncio.wait_for(list_devices(),5)
+        except Exception:
+            if delay==2:
+                show(None,'Сервис Apple')
+                return 'Сервис Apple не ответил. Повторю поиск.'
+            continue
+        matches=[d for d in devices if (d.is_usb if bind else serial_key(d.serial)==serial_key(settings['phone']['udid']))]
+        if matches:break
     if not matches:
-        show(None,'Нет связи')
+        show(None,'Поиск iPhone')
         return 'Жду iPhone по USB.' if bind else 'Жду iPhone. Очередь сохранена.'
     require(not bind or len(matches)==1,'Оставь один iPhone на USB.')
     d=sorted(matches,key=lambda x:not x.is_usb)[0]
     mode='USB' if d.is_usb else 'Wi-Fi'
     async with await create_using_usbmux(serial=d.serial,connection_type=d.connection_type,
                                           autopair=bind,pair_timeout=45) as client:
-        device=Phone(client,d.serial)
+        device=Phone(client,d.serial if bind else settings["phone"]["udid"])
         phone=await device.read()
         show(phone,mode)
         if bind:
             settings.pop('sent',None)
+            settings.pop('attempt',None)
+            settings['auto_start']=False
             settings['phone']=phone.copy()
             save()
             return 'Привязано. Включи синхронизацию по Wi-Fi в «Устройствах Apple».'
+        from engine import identity
+        identity(phone,settings['phone'])
+        if settings['phone']!=phone:
+            settings['phone']=phone.copy()
+            save()
         external=handoff(folder,settings,phone,manual,save)
         if external:
             return external

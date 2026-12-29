@@ -22,10 +22,10 @@ jobs:
       - run: python -m unittest -v
       - name: Build and verify IPA file picker
         run: |
-          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /out:Transfer.exe /reference:System.Windows.Forms.dll /reference:System.Drawing.dll Transfer.cs
+          & "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:x64 /out:Transfer.exe /lib:"$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\WPF" /reference:UIAutomationClient.dll,UIAutomationTypes.dll,WindowsBase.dll /reference:System.Windows.Forms.dll /reference:System.Drawing.dll Transfer.cs
           if ($LASTEXITCODE -ne 0) { throw 'Transfer build failed' }
           $t = Start-Process .\Transfer.exe -ArgumentList "--self-test" -PassThru
-          if (!$t.WaitForExit(20000) -or $t.ExitCode -ne 0) { throw "File picker test failed $($t.ExitCode)" }
+          if (!$t.WaitForExit(35000) -or $t.ExitCode -ne 0) { throw "File picker test failed $($t.ExitCode)" }
       - run: python -m PyInstaller --add-binary "Transfer.exe:." --add-data "cat.png:." --collect-all customtkinter --clean --windowed --onefile --name deWibe-Loader --icon icon.ico --add-data "icon.ico:." --hidden-import pystray._win32 --hidden-import win32crypt --collect-data pymobiledevice3 --copy-metadata pymobiledevice3 app.py
       - name: Smoke test Windows executable
         run: |

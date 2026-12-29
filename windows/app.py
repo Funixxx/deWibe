@@ -29,12 +29,15 @@ def worker():
     def report(s):
         events.put(('result',s))
     def show(phone,mode):
+        nonlocal online
+        online=bool(phone)
         events.put(('device',(phone,mode)))
+    online=False
     deadline=0
     retry=0
     while True:
         try:
-            cmd,arg=commands.get(timeout=10 if settings.get('sent') else 45)
+            cmd,arg=commands.get(timeout=10 if settings.get('sent') or not online else 25)
         except queue.Empty:
             cmd,arg='tick',None
         if cmd=='tick' and time.monotonic()<retry:
@@ -51,22 +54,45 @@ def worker():
                 report('Перетащи выделенный IPA в Sideloadly и нажми Start.')
                 continue
             if cmd in ('side','setup','test') and arg:
-                settings['side']=configure(arg)
+                selected=configure(arg)
+                if selected!=settings.get('side'):
+                    settings['auto_start']=False
+                    events.put(('start',False))
+                settings['side']=selected
                 save()
                 if cmd=='setup':
                     report('Sideloadly подключён.')
                     continue
             if cmd=='test':
                 report('Открываю окно выбора IPA в Sideloadly…')
-                transfer(HOME,settings)
-                report('Диалог закрылся. Проверь имя IPA в Sideloadly. Для теста Start не нужен.')
+                transfer(HOME,settings,'--probe',settings.get('phone',{}).get('udid'))
+                report('IPA, iPhone и Start распознаны. Тест завершён без установки.')
+                continue
+            if cmd=='start':
+                if arg and not (settings.get('phone') and settings.get('side')):
+                    events.put(('start',False))
+                    raise Stop('Сначала привяжи iPhone и выбери Sideloadly.')
+                settings['auto_start']=arg
+                if arg:
+                    settings['side_auto']=settings['drop_auto']=True
+                    events.put(('auto',True))
+                else:
+                    settings.pop('attempt',None)
+                    settings.pop('sent',None)
+                save()
+                report('Автоматический Start включён.' if arg else 'Start теперь вручную.')
                 continue
             if cmd=='auto':
+                if not arg:
+                    settings['auto_start']=False
+                    events.put(('start',False))
                 settings['drop_auto']=settings['side_auto']=arg
                 save()
                 report('Автопередача включена.' if arg else 'Автопередача выключена.')
                 continue
             if cmd=='sign':
+                settings['auto_start']=False
+                events.put(('start',False))
                 settings['drop_auto']=settings['side_auto']=False
                 settings.pop('sent',None)
                 events.put(('auto',False))
@@ -90,16 +116,19 @@ def worker():
             events.put(('package',settings.get('package',{}).get('version','—')))
             if cmd!='tick':show(None,'Проверка…')
             result=asyncio.run(asyncio.wait_for(sync(HOME,settings,cmd=='bind',report,show,save,cmd=='side' or (cmd=='check' and bool(settings.get('side')) and not settings.get('sign'))),240))
+            if cmd=='bind':events.put(('start',bool(settings.get('auto_start'))))
             report(result)
 
-            if result.startswith(('Установлена','Продлена')):
+            if result.startswith(('Установлена','Продлена','Start запрошен')):
                 events.put(('notify',result))
             retry=0
         except Exception as e:
             msg=str(e) if isinstance(e,Stop) else 'Проверь устройства Apple, файлы и доверие iPhone. '+type(e).__name__
             report(msg)
             events.put(('notify',msg))
-            retry=time.monotonic()+280
+            if not isinstance(e,Stop):
+                show(None,'Переподключение')
+            retry=time.monotonic()+(15 if not online else 45)
         finally:
             events.put(('busy',False))
 
@@ -120,14 +149,14 @@ def main():
         assert Image.open(ICON).width>0
         assert win32crypt.CryptUnprotectData(win32crypt.CryptProtectData(b'ok','test',None,None,None,1),None,None,None,1)[1]==b'ok'
         import subprocess
-        subprocess.run([str(ICON.with_name('Transfer.exe')),'--self-test'],check=True,timeout=23)
+        subprocess.run([str(ICON.with_name('Transfer.exe')),'--self-test'],check=True,timeout=38)
     else:
         mutex=win32event.CreateMutex(None,False,r'Local\deWibeLoaderWindows')
         if win32api.GetLastError()==183:
             messagebox.showinfo('deWibe','Loader уже работает. Открой его из трея.')
             return
     HOME.mkdir(exist_ok=True,parents=True)
-    root.title('deWibe Loader 0.3.1')
+    root.title('deWibe Loader 0.4')
     bg='#edf3fc'
     root.configure(bg=bg)
     root.resizable(False,False)
@@ -151,7 +180,7 @@ def main():
     cat=ImageTk.PhotoImage(Image.open(ICON.with_name('cat.png')).resize((106,80),Image.Resampling.LANCZOS))
     mascot=header.create_image(202,48,image=cat)
     title=header.create_text(202,100,text='deWibe Loader',font=('Segoe UI',-27,'bold'),fill=ink)
-    subtitle=header.create_text(202,127,text='WINDOWS    /    0.3.1',font=('Segoe UI',-11,'bold'),fill=grey)
+    subtitle=header.create_text(202,127,text='WINDOWS    /    0.4',font=('Segoe UI',-11,'bold'),fill=grey)
     panel=ct.CTkFrame(frame,fg_color='white',corner_radius=23)
     panel.pack(fill='x',padx=20,pady=(12,0))
     rows=[]
@@ -256,7 +285,17 @@ def main():
     button('Настроить локальную подпись',signer,parent=options)
     ct.CTkSwitch(options,text='Передавать новые IPA автоматически',variable=side_auto,
         command=change_side,font=font(13)).pack(anchor='w',padx=21,pady=(18,3))
-    label(options,'Loader выберет IPA через окно «Открыть». Start нажимаешь ты.',
+    start_auto=tk.BooleanVar(value=cfg.get('auto_start',False))
+    def change_start():
+        if start_auto.get() and not messagebox.askyesno('Автоматическое обновление',
+            'Разрешить Loader нажимать Start для новых версий deWibe с GitHub на привязанном iPhone? Проверь, что в Sideloadly выбран прежний Apple ID и Bundle ID.'):
+            start_auto.set(False)
+            return
+        commands.put(('start',start_auto.get()))
+    start_switch=ct.CTkSwitch(options,text='Автоматически нажимать Start',variable=start_auto,
+        command=change_start,font=font(13))
+    start_switch.pack(anchor='w',padx=21,pady=(8,3))
+    label(options,'Только для новых релизов GitHub. Вход в Apple и запросы подтверждаешь сам.',
           12,color=grey,wraplength=300,justify='left').pack(anchor='w',padx=21,pady=(0,12))
     auto=tk.BooleanVar()
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER,RUNKEY) as k:
@@ -299,12 +338,14 @@ def main():
             if kind=='open':root.deiconify();root.lift()
             if kind=='busy':
                 busy=val
+                start_switch.configure(state='disabled' if val else 'normal')
                 if busy:bar.start()
                 else:bar.stop();bar.set(0)
                 for b in buttons:b.configure(state='disabled' if val else 'normal')
             if kind=='copy':
                 root.clipboard_clear()
                 root.clipboard_append(val)
+            if kind=='start':start_auto.set(val)
             if kind=='auto':side_auto.set(val)
             if kind=='result':result.configure(text=val)
             if kind=='network':network.configure(text=val)
@@ -314,7 +355,10 @@ def main():
                 rows[0].configure(text=mode)
                 if p:
                     rows[1].configure(text=p['version'])
-                    rows[3].configure(text=datetime.fromtimestamp(p['expiry']).strftime('%d.%m.%Y %H:%M') if p['expiry'] else 'Неизвестно')
+                    rows[3].configure(text=datetime.fromtimestamp(p['expiry']).strftime('%d.%m.%Y %H:%M') if p['expiry'] else p.get('expiry_note','Нет данных'))
+                elif mode!='Проверка…':
+                    rows[1].configure(text='—')
+                    rows[3].configure(text='—')
             if kind=='notify' and val!=last:
                 last=val
                 try:tray.notify(val,'deWibe Loader')

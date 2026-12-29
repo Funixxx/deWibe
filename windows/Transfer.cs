@@ -1,5 +1,5 @@
 // Only interact with the IPA area and its newly opened file picker.
-// Never press Start, send global keystrokes or read account fields.
+using System.Windows.Automation;
 using System;
 using System.IO;
 using System.Drawing;
@@ -118,6 +118,63 @@ class Transfer {
         }
         return code;
     }
+    // No coordinate or keyboard fallback for Start. Only invoke the button
+    // after the exact visible IPA name and selected device have been matched.
+    static string Compact(string value) {
+        return System.Text.RegularExpressions.Regex.Replace(value ?? "",@"\s","").ToLowerInvariant();
+    }
+    static bool Selected(AutomationElement box,string expected) {
+        object pat;
+        string value="";
+        if(box.TryGetCurrentPattern(SelectionPattern.Pattern,out pat)) {
+            var items=((SelectionPattern)pat).Current.GetSelection();
+            if(items.Length==1)value=items[0].Current.Name;
+        }
+        if(String.IsNullOrEmpty(value) && box.TryGetCurrentPattern(ValuePattern.Pattern,out pat))
+            value=((ValuePattern)pat).Current.Value;
+        if(String.IsNullOrEmpty(value))value=box.Current.Name;
+        return System.Text.RegularExpressions.Regex.IsMatch(value.Replace("-","").ToLowerInvariant(),
+            "(?<![a-z0-9])"+expected+"(?![a-z0-9])");
+    }
+    static int Guard(IntPtr h,int pid,string path,string serial, bool click) {
+        string id=serial.Replace("-","").ToLowerInvariant();
+        if(!System.Text.RegularExpressions.Regex.IsMatch(id,"^([0-9a-f]{24}|[0-9a-f]{40})$"))return 12;
+        string file=Compact(Path.GetFileName(path));
+        int reason=11;
+        for(int i=0;i<18;i++) {
+            Thread.Sleep(350);
+            if(Pid(h)!=pid || !IsWindowEnabled(h) || !IsWindowVisible(h))continue;
+            var root=AutomationElement.FromHandle(h);
+            var all=root.FindAll(TreeScope.Descendants,new OrCondition(
+                new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
+                new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text),
+                new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ComboBox)));
+            AutomationElement start=null, device=null, label=null;
+            foreach(AutomationElement item in all) {
+                if(item.Current.IsOffscreen || item.Current.ProcessId!=pid)continue;
+                var type=item.Current.ControlType;
+                if(type==ControlType.ComboBox) {
+                    if(device==null || item.Current.BoundingRectangle.Top<device.Current.BoundingRectangle.Top)device=item;
+                } else if(type==ControlType.Text && Compact(item.Current.Name)==file)label=item;
+                else if(type==ControlType.Button && item.Current.Name.Replace("&","").Trim()=="Start") {
+                    if(start!=null)return 13;
+                    start=item;
+                }
+            }
+            if(label==null){reason=11;continue;}
+            if(device==null || !Selected(device,id)){reason=12;continue;}
+            object action;
+            if(start==null || !start.Current.IsEnabled || !start.TryGetCurrentPattern(InvokePattern.Pattern,out action)){
+                reason=13;continue;
+            }
+            if(!click)return 0;
+            if(!Selected(device,id) || Compact(label.Current.Name)!=file || !IsWindowEnabled(h) ||
+               Pid(h)!=pid || !start.Current.IsEnabled || start.Current.Name.Replace("&","").Trim()!="Start")return 14;
+            ((InvokePattern)action).Invoke();
+            return 0;
+        }
+        return reason;
+    }
     // Test the whole selection against a real Windows OpenFileDialog on CI.
     static int Test() {
         string path=Path.Combine(Path.GetTempPath(),"deWibe test "+Guid.NewGuid()+".ipa");
@@ -125,12 +182,21 @@ class Transfer {
         using(var form=new Form()){
             form.ClientSize=new Size(600,205);
             string selected=null;
+            string serial="00000000-0000000000001111";
+            var box=new ComboBox {Left=155,Top=15,Width=420,DropDownStyle=ComboBoxStyle.DropDownList};
+            box.Items.Add("iPhone "+serial+" @Wi-Fi");
+            box.SelectedIndex=0;
+            var label=new Label {Left=100,Top=65,AutoSize=true};
+            int clicks=0;
+            var start=new Button {Text="Start",Left=150,Top=150,Width=300};
+            start.Click+=delegate {clicks++;};
+            form.Controls.AddRange(new Control[]{box,label,start});
             int result=99;
             form.MouseUp+=delegate(object sender,MouseEventArgs e){
                 if(e.X>100 || e.Y>110)return;
                 using(var dialog=new OpenFileDialog()){
                     dialog.Filter="IPA|*.ipa";
-                    if(dialog.ShowDialog(form)==DialogResult.OK)selected=dialog.FileName;
+                    if(dialog.ShowDialog(form)==DialogResult.OK){selected=dialog.FileName;label.Text=Path.GetFileName(selected);}
                 }
             };
             form.Shown+=delegate {
@@ -139,7 +205,13 @@ class Transfer {
                 ThreadPool.QueueUserWorkItem(delegate{
                     result=Choose(h,pid,path);
                     Thread.Sleep(400);
+                    if(result==0)result=Guard(h,pid,path,serial,false);
                     if(result!=0) Environment.Exit(result);
+                    if(clicks!=0)Environment.Exit(21);
+                    result=Guard(h,pid,path,serial,true);
+                    Thread.Sleep(400);
+                    if(result!=0)Environment.Exit(result);
+                    if(clicks!=1)Environment.Exit(22);
                     form.BeginInvoke(new Action(form.Close));
                 });
             };
@@ -152,7 +224,9 @@ class Transfer {
         try {
             SetProcessDPIAware();
             if(args.Length==1 && args[0]=="--self-test")return Test();
-            if(args.Length!=2 || !File.Exists(args[1]) || Path.GetExtension(args[1])!=".ipa")return 2;
+            if(args.Length==4 && (args[2]=="--start" || args[2]=="--probe")) {
+                if(!File.Exists(args[1]) || Path.GetExtension(args[1])!=".ipa")return 2;
+            } else if(args.Length!=2 || !File.Exists(args[1]) || Path.GetExtension(args[1])!=".ipa")return 2;
             for(int i=0;i<50;i++) {
                 foreach(var proc in Process.GetProcessesByName("Sideloadly")) using(proc) {
                     IntPtr h;
@@ -161,7 +235,9 @@ class Transfer {
                         if(h==IntPtr.Zero || !Title(h).StartsWith("sideloadly") ||
                            !String.Equals(proc.MainModule.FileName,args[0],StringComparison.OrdinalIgnoreCase))continue;
                     } catch {continue;}
-                    return Choose(h,proc.Id,args[1]);
+                    int result=Choose(h,proc.Id,args[1]);
+                    if(result!=0 || args.Length==2)return result;
+                    return Guard(h,proc.Id,args[1],args[3],args[2]=="--start");
                 }
                 Thread.Sleep(180);
             }
