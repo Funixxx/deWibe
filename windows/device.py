@@ -51,7 +51,7 @@ class Phone:
 def sign(src,tmp,phone,settings):
     import win32crypt
     cfg=settings.get('sign')
-    require(cfg, 'Нажми «Открыть в Sideloadly» или настрой локальную подпись.')
+    require(cfg, 'Нажми «Обновить» или настрой локальную подпись.')
     exe=Path(cfg['exe'])
     require(sha(exe)==cfg['hash'],'zsign изменился. Настрой подпись повторно.')
     profile=tmp/'profile.mobileprovision'
@@ -105,7 +105,7 @@ async def sync(folder,settings,bind,report,show,save,manual=False):
             from engine import RENEW
             import time
             if settings.get('package') and version(settings['package']['version'])>version(phone['version']):
-                return 'Обновление готово. Нажми «Открыть в Sideloadly».'
+                return 'Обновление готово. Нажми «Обновить».'
             if phone.get('expiry') and phone['expiry']<time.time()+RENEW:
                 raise Stop('Срок профиля истекает. Обнови подпись через Sideloadly.')
         result=await update(folder,settings,phone,device,sign,report)

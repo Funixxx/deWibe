@@ -5,3 +5,4 @@ cryptography==51.0.1
 pywin32
 certifi
 pyinstaller>=6.15,<7
+customtkinter==5.2.2

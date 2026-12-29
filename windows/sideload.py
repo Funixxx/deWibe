@@ -3,7 +3,7 @@ import os
 import subprocess
 import shutil
 from pathlib import Path
-from engine import ORIGINAL, identity, inspect_ipa, require, sha, version
+from engine import Stop, ORIGINAL, identity, inspect_ipa, require, sha, version
 
 
 def configure(path):
@@ -37,6 +37,28 @@ def reveal(folder,settings):
     subprocess.Popen([str(Path(os.environ['WINDIR'])/'explorer.exe'),'/select,',str(path)])
 
 
+def transfer(folder,settings):
+    cfg=settings.get('side')
+    require(cfg,'Выбери Sideloadly.exe в настройках.')
+    exe=Path(cfg['exe'])
+    require(exe.is_file() and sha(exe)==cfg['digest'],
+            'Sideloadly изменился. Выбери его заново в настройках.')
+    pkg=settings.get('package')
+    require(pkg,'Сначала проверь обновления.')
+    path=stage(folder,pkg)
+    helper=Path(__file__).with_name('Transfer.exe')
+    subprocess.Popen([str(exe)],cwd=exe.parent)
+    try:
+        proc=subprocess.run([str(helper),str(exe),str(path)],timeout=18)
+    except subprocess.TimeoutExpired:
+        raise Stop('Передача не подтверждена. Проверь окно Sideloadly.')
+    require(proc.returncode==0,{
+        3:'Открой главное окно Sideloadly и повтори передачу.',
+        4:'Оставь окно Sideloadly видимым и отпусти мышь. Повтори попытку.',
+        5:'Sideloadly отклонил файл. Проверь, что оба приложения запущены без повышения прав.'
+    }.get(proc.returncode,'Не удалось передать IPA. Открой файл через «Показать IPA».'))
+
+
 def handoff(folder,settings,phone,manual,save):
     identity(phone,settings['phone'])
     pkg=settings.get('package')
@@ -49,15 +71,17 @@ def handoff(folder,settings,phone,manual,save):
         return None
     if not manual and not settings.get('side_auto') and not pending:
         return None
+    if not manual and settings.get('failed_drop')==pkg['digest']:
+        return 'Повтори передачу по кнопке «Обновить» или открой IPA вручную.'
     if not manual and pending:
         return 'Жду версию '+pending['version']+' на iPhone. Проверь Start в Sideloadly.'
-    cfg=settings.get('side')
-    require(cfg,'Нажми «Открыть в Sideloadly» и выбери Sideloadly.exe.')
-    exe=Path(cfg['exe'])
-    require(exe.is_file() and sha(exe)==cfg['digest'],
-            'Sideloadly изменился. Открой его через кнопку и выбери заново.')
-    path=stage(folder,pkg)
-    subprocess.Popen([str(exe),str(path)],cwd=exe.parent)
+    try:
+        transfer(folder,settings)
+    except (Stop,OSError):
+        settings['failed_drop']=pkg['digest']
+        save()
+        raise
+    settings.pop('failed_drop',None)
     settings['sent']=dict(version=pkg['version'],digest=pkg['digest'])
     save()
-    return 'Проверь IPA и нажми Start в Sideloadly. Если поле пустое, перетащи файл через «Показать IPA».'
+    return 'Проверь IPA и нажми Start в Sideloadly.'

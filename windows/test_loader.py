@@ -77,26 +77,32 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         self.settings.update(side=sideload.configure(exe),side_auto=True,package=cache(ipa,self.folder,sha(ipa)))
         return lambda:sideload.handoff(self.folder,self.settings,self.phone,False,lambda:None)
 
+    @patch('sideload.subprocess.run')
     @patch('sideload.subprocess.Popen')
-    def test_external_confirmation(self,launch):
+    def test_external_confirmation(self,launch,drop):
+        drop.return_value.returncode=0
         send=self.setup_side()
         self.assertIn('Start',send())
         self.assertIn('Жду',send())
-        self.assertEqual(launch.call_args.args[0][1],str(self.folder/'deWibe-0.10.13.ipa'))
+        self.assertEqual(drop.call_args.args[0][2],str(self.folder/'deWibe-0.10.13.ipa'))
         self.phone['version']='0.10.13'
         self.assertIn('Установлена',send())
         self.assertIsNone(send())
         launch.assert_called_once()
 
+    @patch('sideload.subprocess.run')
     @patch('sideload.subprocess.Popen')
-    def test_changed_executable(self,launch):
+    def test_changed_executable(self,launch,drop):
+        drop.return_value.returncode=0
         send=self.setup_side()
         (self.folder/'Sideloadly.exe').write_bytes(b'changed')
         with self.assertRaises(Stop):send()
         launch.assert_not_called()
 
+    @patch('sideload.subprocess.run')
     @patch('sideload.subprocess.Popen')
-    def test_disabled_and_wrong_device(self,launch):
+    def test_disabled_and_wrong_device(self,launch,drop):
+        drop.return_value.returncode=0
         send=self.setup_side()
         self.settings['side_auto']=False
         self.assertIsNone(send())
@@ -105,9 +111,21 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Stop):send()
         launch.assert_not_called()
 
+    @patch('sideload.subprocess.run')
     @patch('sideload.subprocess.Popen')
-    def test_external_corrupt_cache(self,launch):
+    def test_external_corrupt_cache(self,launch,drop):
+        drop.return_value.returncode=0
         send=self.setup_side()
         (self.folder/(self.settings['package']['digest']+'.ipa')).write_bytes(b'bad')
         with self.assertRaises(Stop):send()
         launch.assert_not_called()
+
+    @patch('sideload.subprocess.run')
+    @patch('sideload.subprocess.Popen')
+    def test_refused_drop(self,launch,drop):
+        send=self.setup_side()
+        drop.return_value.returncode=5
+        with self.assertRaises(Stop):send()
+        self.assertNotIn('sent',self.settings)
+        self.assertIn('Повтори',send())
+        launch.assert_called_once()
