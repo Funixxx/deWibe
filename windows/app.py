@@ -156,7 +156,7 @@ def main():
             messagebox.showinfo('deWibe','Loader уже работает. Открой его из трея.')
             return
     HOME.mkdir(exist_ok=True,parents=True)
-    root.title('deWibe Loader 0.4')
+    root.title('deWibe Loader 0.4.1')
     bg='#edf3fc'
     root.configure(bg=bg)
     root.resizable(False,False)
@@ -180,7 +180,7 @@ def main():
     cat=ImageTk.PhotoImage(Image.open(ICON.with_name('cat.png')).resize((106,80),Image.Resampling.LANCZOS))
     mascot=header.create_image(202,48,image=cat)
     title=header.create_text(202,100,text='deWibe Loader',font=('Segoe UI',-27,'bold'),fill=ink)
-    subtitle=header.create_text(202,127,text='WINDOWS    /    0.4',font=('Segoe UI',-11,'bold'),fill=grey)
+    subtitle=header.create_text(202,127,text='WINDOWS    /    0.4.1',font=('Segoe UI',-11,'bold'),fill=grey)
     panel=ct.CTkFrame(frame,fg_color='white',corner_radius=23)
     panel.pack(fill='x',padx=20,pady=(12,0))
     rows=[]

@@ -120,8 +120,83 @@ class Transfer {
     }
     // No coordinate or keyboard fallback for Start. Only invoke the button
     // after the exact visible IPA name and selected device have been matched.
-    static string Compact(string value) {
-        return System.Text.RegularExpressions.Regex.Replace(value ?? "",@"\s","").ToLowerInvariant();
+    // Accept the exact basename or the full path of the staged copy only.
+    static string Clean(string value) {
+        return System.Text.RegularExpressions.Regex.Replace(value ?? "",
+            @"[\r\n\u00ad\u200b\u200e\u200f\ufeff]","").Trim();
+    }
+    static bool Exact(string value,string path) {
+        string clean=Clean(value);
+        return String.Equals(clean,Path.GetFileName(path),StringComparison.OrdinalIgnoreCase)
+            || String.Equals(clean,path,StringComparison.OrdinalIgnoreCase);
+    }
+    static bool InTile(System.Windows.Rect box,System.Windows.Rect main) {
+        return !box.IsEmpty && box.Width>0 && box.Height>0 &&
+            box.Left>=main.Left && box.Left+box.Width/2<main.Left+main.Width*.19 &&
+            box.Top>=main.Top && box.Top<main.Bottom;
+    }
+    static string Caption(AutomationElement item) {
+        string text=Clean(item.Current.Name);
+        if(text.Length>0)return text;
+        object p;
+        if(item.TryGetCurrentPattern(ValuePattern.Pattern,out p))
+            return Clean(((ValuePattern)p).Current.Value);
+        if(item.TryGetCurrentPattern(TextPattern.Pattern,out p))
+            return Clean(((TextPattern)p).DocumentRange.GetText(260));
+        return "";
+    }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h,out Rectangle r);
+    // Qt can expose the tile as Custom, Image, Button, or multiple text runs.
+    [DllImport("oleacc.dll")] static extern int AccessibleObjectFromPoint(Point pt,
+        [MarshalAs(UnmanagedType.Interface)] out Accessibility.IAccessible obj,
+        [MarshalAs(UnmanagedType.Struct)] out object child);
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point pt);
+    [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr h,ref Point pt);
+    static bool LegacyLabel(IntPtr h,int pid,string path) {
+        Rectangle r;
+        if(!GetClientRect(h,out r))return false;
+        foreach(int percent in new int[]{63,67,71}) {
+            Point pt=new Point(r.Width/11,r.Height*percent/100);
+            if(!ClientToScreen(h,ref pt))continue;
+            IntPtr hit=WindowFromPoint(pt);
+            if(GetAncestor(hit,2)!=h || Pid(hit)!=pid)continue;
+            try {
+                Accessibility.IAccessible obj;
+                object child;
+                if(AccessibleObjectFromPoint(pt,out obj,out child)!=0 || obj==null)continue;
+                if(Exact(obj.get_accName(child),path))return true;
+                if(Exact(obj.get_accValue(child),path))return true;
+            }catch(COMException){}catch(ArgumentException){}catch(NotImplementedException){}
+        }
+        return false;
+    }
+    static bool FileShown(IntPtr h,int pid,string path,out int reason) {
+        reason=15;
+        var root=AutomationElement.FromHandle(h);
+        var bounds=root.Current.BoundingRectangle;
+        var pieces=new SortedDictionary<double,string>();
+        foreach(AutomationElement item in root.FindAll(TreeScope.Descendants,Condition.TrueCondition)){
+            try {
+                var info=item.Current;
+                if(info.ProcessId!=pid || info.IsOffscreen || info.IsPassword ||
+                   !InTile(info.BoundingRectangle,bounds) || info.ControlType==ControlType.Edit)continue;
+                string text=Caption(item);
+                if(Exact(text,path))return true;
+                if(text.Length>0)reason=11;
+                if(text.Length>0 && info.ControlType==ControlType.Text)
+                    pieces[info.BoundingRectangle.Top]=text;
+            }catch(ElementNotAvailableException){}catch(InvalidOperationException){}
+        }
+        if(pieces.Count>=2 && pieces.Count<=3 && Exact(String.Concat(pieces.Values),path))return true;
+        // Some Win32 labels have a caption but no accessible Name.
+        foreach(IntPtr child in Windows(h)) {
+            if(Pid(child)!=pid || !Kind(child).Equals("Static",StringComparison.OrdinalIgnoreCase))continue;
+            Rectangle r;
+            if(!GetWindowRect(child,out r) || r.Width<=r.X || r.Height<=r.Y)continue;
+            if(!InTile(new System.Windows.Rect(r.X,r.Y,r.Width-r.X,r.Height-r.Y),bounds))continue;
+            if(Exact(ButtonText(child),path))return true;
+        }
+        return LegacyLabel(h,pid,path);
     }
     static bool Selected(AutomationElement box,string expected) {
         object pat;
@@ -139,36 +214,35 @@ class Transfer {
     static int Guard(IntPtr h,int pid,string path,string serial, bool click) {
         string id=serial.Replace("-","").ToLowerInvariant();
         if(!System.Text.RegularExpressions.Regex.IsMatch(id,"^([0-9a-f]{24}|[0-9a-f]{40})$"))return 12;
-        string file=Compact(Path.GetFileName(path));
+        int why;
         int reason=11;
         for(int i=0;i<18;i++) {
             Thread.Sleep(350);
             if(Pid(h)!=pid || !IsWindowEnabled(h) || !IsWindowVisible(h))continue;
+            if(!FileShown(h,pid,path,out why)){reason=why;continue;}
             var root=AutomationElement.FromHandle(h);
             var all=root.FindAll(TreeScope.Descendants,new OrCondition(
                 new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Button),
-                new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Text),
                 new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.ComboBox)));
-            AutomationElement start=null, device=null, label=null;
+            AutomationElement start=null, device=null;
             foreach(AutomationElement item in all) {
                 if(item.Current.IsOffscreen || item.Current.ProcessId!=pid)continue;
                 var type=item.Current.ControlType;
                 if(type==ControlType.ComboBox) {
                     if(device==null || item.Current.BoundingRectangle.Top<device.Current.BoundingRectangle.Top)device=item;
-                } else if(type==ControlType.Text && Compact(item.Current.Name)==file)label=item;
+                }
                 else if(type==ControlType.Button && item.Current.Name.Replace("&","").Trim()=="Start") {
                     if(start!=null)return 13;
                     start=item;
                 }
             }
-            if(label==null){reason=11;continue;}
             if(device==null || !Selected(device,id)){reason=12;continue;}
             object action;
             if(start==null || !start.Current.IsEnabled || !start.TryGetCurrentPattern(InvokePattern.Pattern,out action)){
                 reason=13;continue;
             }
             if(!click)return 0;
-            if(!Selected(device,id) || Compact(label.Current.Name)!=file || !IsWindowEnabled(h) ||
+            if(!Selected(device,id) || !FileShown(h,pid,path,out why) || !IsWindowEnabled(h) ||
                Pid(h)!=pid || !start.Current.IsEnabled || start.Current.Name.Replace("&","").Trim()!="Start")return 14;
             ((InvokePattern)action).Invoke();
             return 0;
@@ -177,7 +251,12 @@ class Transfer {
     }
     // Test the whole selection against a real Windows OpenFileDialog on CI.
     static int Test() {
-        string path=Path.Combine(Path.GetTempPath(),"deWibe test "+Guid.NewGuid()+".ipa");
+        if(!Exact("deWibe-0.10.13.i\r\npa","deWibe-0.10.13.ipa") ||
+           Exact("0.10.12.ipa","0.10.13.ipa") || Exact("fake-0.10.13.ipa","0.10.13.ipa") ||
+           Exact("0.10.13.ipa","0.10.13.ipa.bak"))return 25;
+        string folder=Path.Combine(Path.GetTempPath(),"deWibe test "+Guid.NewGuid());
+        Directory.CreateDirectory(folder);
+        string path=Path.Combine(folder,"0.10.13.ipa");
         File.WriteAllText(path,"test");
         using(var form=new Form()){
             form.ClientSize=new Size(600,205);
@@ -186,7 +265,7 @@ class Transfer {
             var box=new ComboBox {Left=155,Top=15,Width=420,DropDownStyle=ComboBoxStyle.DropDownList};
             box.Items.Add("iPhone "+serial+" @Wi-Fi");
             box.SelectedIndex=0;
-            var label=new Label {Left=100,Top=65,AutoSize=true};
+            var label=new Label {Left=8,Top=118,AutoSize=true};
             int clicks=0;
             var start=new Button {Text="Start",Left=150,Top=150,Width=300};
             start.Click+=delegate {clicks++;};
@@ -196,7 +275,7 @@ class Transfer {
                 if(e.X>100 || e.Y>110)return;
                 using(var dialog=new OpenFileDialog()){
                     dialog.Filter="IPA|*.ipa";
-                    if(dialog.ShowDialog(form)==DialogResult.OK){selected=dialog.FileName;label.Text=Path.GetFileName(selected);}
+                    if(dialog.ShowDialog(form)==DialogResult.OK){selected=dialog.FileName;label.Text=Path.GetFileName(selected).Replace(".ipa",".i\r\npa");}
                 }
             };
             form.Shown+=delegate {
@@ -205,6 +284,8 @@ class Transfer {
                 ThreadPool.QueueUserWorkItem(delegate{
                     result=Choose(h,pid,path);
                     Thread.Sleep(400);
+                    int why;
+                    if(FileShown(h,pid,Path.Combine(folder,"0.10.12.ipa"),out why))Environment.Exit(26);
                     if(result==0)result=Guard(h,pid,path,serial,false);
                     if(result!=0) Environment.Exit(result);
                     if(clicks!=0)Environment.Exit(21);
@@ -217,6 +298,7 @@ class Transfer {
             };
             Application.Run(form);
             File.Delete(path);
+            Directory.Delete(folder);
             return selected==path?0:10;
         }
     }

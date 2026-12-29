@@ -84,7 +84,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
         send=self.setup_side()
         self.assertIn('Start',send())
         self.assertIn('Жду',send())
-        self.assertEqual(drop.call_args.args[0][2],str(self.folder/'deWibe-0.10.13.ipa'))
+        self.assertEqual(drop.call_args.args[0][2],str(self.folder/'0.10.13.ipa'))
         self.phone['version']='0.10.13'
         self.assertIn('Установлена',send())
         self.assertIsNone(send())

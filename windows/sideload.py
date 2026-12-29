@@ -21,7 +21,7 @@ def stage(folder,pkg):
     info=inspect_ipa(src)
     require(not info['profile'] and info['bundle']==ORIGINAL and info['version']==v,
             'Для Sideloadly нужен оригинальный неподписанный IPA deWibe.')
-    out=folder/('deWibe-'+v+'.ipa')
+    out=folder/(v+'.ipa')
     if not out.exists() or sha(out)!=pkg['digest']:
         tmp=out.with_suffix('.part')
         shutil.copyfile(src,tmp)
@@ -62,7 +62,8 @@ def transfer(folder,settings,action=None,serial=None):
         5:'Окно выбора не появилось. Нажми «Скопировать путь», затем значок IPA и Ctrl+V.',
         6:'Не распознал окно выбора. Нажми «Скопировать путь» и вставь в поле имени файла.',
         7:'Не удалось подтвердить выбор. Проверь имя IPA и нажми «Открыть».',
-        11:'Не удалось сверить имя IPA в Sideloadly. Start не нажат.',
+        11:'Имя IPA под иконкой не совпало. Start не нажат (11).',
+        15:'Windows не видит подпись под иконкой IPA. Start не нажат (15).',
         12:'Проверь выбранный iPhone в Sideloadly. Его ID не подтверждён.',
         13:'Кнопка Start недоступна или не распознана. Проверь окно Sideloadly.',
         14:'Данные в окне изменились. Автозапуск остановлен.',
