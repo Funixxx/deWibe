@@ -1,0 +1,7 @@
+pymobiledevice3==11.84.0
+pystray==0.19.5
+Pillow==13.0.0
+cryptography==51.0.1
+pywin32
+certifi
+pyinstaller>=6.15,<7
