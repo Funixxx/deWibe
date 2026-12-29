@@ -9,6 +9,7 @@ import asyncio
 import json
 from pathlib import Path
 from datetime import datetime
+from sideload import configure, reveal
 from engine import Stop, cache, github, sha, write_json, version
 
 ICON=Path(__file__).with_name('icon.ico')
@@ -32,20 +33,37 @@ def worker():
     retry=0
     while True:
         try:
-            cmd,arg=commands.get(timeout=45)
+            cmd,arg=commands.get(timeout=10 if settings.get('sent') else 45)
         except queue.Empty:
             cmd,arg='tick',None
         if cmd=='tick' and time.monotonic()<retry:
             continue
         events.put(('busy',True))
         try:
+            if cmd=='reveal':
+                reveal(HOME,settings)
+                report('Перетащи выделенный IPA в Sideloadly и нажми Start.')
+                continue
+            if cmd=='side':
+                settings['side']=configure(arg)
+                settings['side_auto']=True
+                save()
+            if cmd=='auto':
+                settings['side_auto']=arg
+                save()
+                report('Автопередача включена.' if arg else 'Автопередача выключена.')
+                continue
             if cmd=='sign':
+                settings['side_auto']=False
+                settings.pop('sent',None)
+                events.put(('auto',False))
                 settings['sign']=arg
                 save()
             if cmd=='import':
                 settings['package']=cache(arg[0],HOME,arg[1])
+                settings.pop('sent',None)
                 save()
-            if cmd=='check' or (cmd=='tick' and time.monotonic()>=deadline):
+            if cmd=='check' or (cmd=='side' and not settings.get('package')) or (cmd=='tick' and time.monotonic()>=deadline):
                 deadline=time.monotonic()+1800
                 report('Проверяю GitHub…')
                 try:
@@ -57,9 +75,10 @@ def worker():
                 except Exception as e:
                     events.put(('network',str(e) if isinstance(e,Stop) else 'GitHub недоступен. Проверю позже.'))
             events.put(('package',settings.get('package',{}).get('version','—')))
-            show(None,'Проверка…')
-            result=asyncio.run(asyncio.wait_for(sync(HOME,settings,cmd=='bind',report,show,save),240))
+            if cmd!='tick':show(None,'Проверка…')
+            result=asyncio.run(asyncio.wait_for(sync(HOME,settings,cmd=='bind',report,show,save,cmd=='side'),240))
             report(result)
+
             if result.startswith(('Установлена','Продлена')):
                 events.put(('notify',result))
             retry=0
@@ -94,11 +113,11 @@ def main():
         messagebox.showinfo('deWibe','Loader уже работает. Открой его из трея.')
         return
     HOME.mkdir(exist_ok=True,parents=True)
-    root.title('deWibe Loader')
+    root.title('deWibe Loader 0.2')
     bg='#f1f5fc'
     root.configure(bg=bg)
     root.resizable(False,False)
-    box=tk.Frame(root,bg=bg,padx=25,pady=20)
+    box=tk.Frame(root,bg=bg,padx=25,pady=10)
     box.pack()
     def label(parent,text,size=11,bold=False,color='#151921',**kw):
         return tk.Label(parent,text=text,font=('Segoe UI',size,'bold' if bold else 'normal'),
@@ -121,7 +140,7 @@ def main():
     def button(title,fn,primary=False):
         b=tk.Button(box,text=title,command=fn,bg='#155eee' if primary else 'white',
                     fg='white' if primary else '#15213a',font=('Segoe UI',11,'bold'),
-                    bd=0,pady=9,width=36,cursor='hand2')
+                    bd=0,pady=6,width=36,cursor='hand2')
         b.pack(fill='x',pady=3)
         buttons.append(b)
     def pick(ext):
@@ -147,10 +166,32 @@ def main():
     def bind():
         if messagebox.askyesno('Привязать','Использовать подключённый по USB iPhone для обновлений deWibe?'):
             commands.put(('bind',None))
-    button('Проверить и обновить',lambda:commands.put(('check',None)),True)
+    cfg=json.loads(FILE.read_text(encoding='utf8')) if FILE.exists() else {}
+    side_auto=tk.BooleanVar(value=cfg.get('side_auto',False))
+    def choose_side():
+        candidates=[Path(os.environ[k])/'Sideloadly'/'Sideloadly.exe'
+                    for k in ('LOCALAPPDATA','ProgramFiles','ProgramFiles(x86)') if k in os.environ]
+        suggested=next((str(p) for p in candidates if p.exists()),'')
+        path=cfg.get('side',{}).get('exe',suggested)
+        if not path or not Path(path).is_file() or not messagebox.askyesno('Sideloadly','Использовать этот файл для новых IPA?\n'+path):
+            path=filedialog.askopenfilename(title='Выбери установленный Sideloadly.exe',filetypes=[('Sideloadly','Sideloadly.exe')])
+        if path:
+            cfg['side']={'exe':path}
+            side_auto.set(True)
+            commands.put(('side',path))
+    def change_side():
+        if side_auto.get() and not cfg.get('side'):
+            side_auto.set(False)
+            choose_side()
+        else:
+            commands.put(('auto',side_auto.get()))
+    button('Открыть в Sideloadly',choose_side,True)
+    button('Проверить и обновить',lambda:commands.put(('check',None)))
+    button('Показать IPA',lambda:commands.put(('reveal',None)))
     button('Привязать iPhone по USB',bind)
     button('Импортировать IPA',ipa)
     button('Настроить подпись',signer)
+    tk.Checkbutton(box,text='Открывать новые версии в Sideloadly',variable=side_auto,command=change_side,bg=bg,font=('Segoe UI',10)).pack(anchor='w',pady=(8,0))
     auto=tk.BooleanVar()
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER,RUNKEY) as k:
         try:auto.set(bool(winreg.QueryValueEx(k,'deWibeLoader')[0]))
@@ -184,6 +225,7 @@ def main():
             if kind=='open':root.deiconify();root.lift()
             if kind=='busy':
                 for b in buttons:b.configure(state='disabled' if val else 'normal')
+            if kind=='auto':side_auto.set(val)
             if kind=='result':result.configure(text=val)
             if kind=='network':network.configure(text=val)
             if kind=='package':rows[2].configure(text=val)

@@ -51,7 +51,7 @@ class Phone:
 def sign(src,tmp,phone,settings):
     import win32crypt
     cfg=settings.get('sign')
-    require(cfg, 'Добавь параметры подписи или импортируй подписанный IPA.')
+    require(cfg, 'Нажми «Открыть в Sideloadly» или настрой локальную подпись.')
     exe=Path(cfg['exe'])
     require(sha(exe)==cfg['hash'],'zsign изменился. Настрой подпись повторно.')
     profile=tmp/'profile.mobileprovision'
@@ -76,7 +76,8 @@ def sign(src,tmp,phone,settings):
         copy.unlink(missing_ok=True)
 
 
-async def sync(folder,settings,bind,report,show,save):
+async def sync(folder,settings,bind,report,show,save,manual=False):
+    from sideload import handoff
     if not bind and not settings.get('phone'):
         return 'Подключи iPhone по USB и нажми «Привязать».'
     devices=await list_devices()
@@ -93,9 +94,20 @@ async def sync(folder,settings,bind,report,show,save):
         phone=await device.read()
         show(phone,mode)
         if bind:
+            settings.pop('sent',None)
             settings['phone']=phone.copy()
             save()
             return 'Привязано. Включи синхронизацию по Wi-Fi в «Устройствах Apple».'
+        external=handoff(folder,settings,phone,manual,save)
+        if external:
+            return external
+        if settings.get('side') and not settings.get('sign') and not settings.get('package',{}).get('signed'):
+            from engine import RENEW
+            import time
+            if settings.get('package') and version(settings['package']['version'])>version(phone['version']):
+                return 'Обновление готово. Нажми «Открыть в Sideloadly».'
+            if phone.get('expiry') and phone['expiry']<time.time()+RENEW:
+                raise Stop('Срок профиля истекает. Обнови подпись через Sideloadly.')
         result=await update(folder,settings,phone,device,sign,report)
         show(phone,mode)
         return result

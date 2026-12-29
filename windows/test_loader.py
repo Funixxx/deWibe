@@ -19,7 +19,7 @@ class Tests(unittest.IsolatedAsyncioTestCase):
     def prepare(self,v='0.10.13',team='TEST'):
         self.until=int(time.time())+7*DAY
         p=dict(Entitlements={'application-identifier':team+'.'+ORIGINAL},TeamIdentifier=[team],
-               ExpirationDate=datetime.utcfromtimestamp(self.until),ProvisionedDevices=['demo'])
+               ExpirationDate=datetime.fromtimestamp(self.until,timezone.utc).replace(tzinfo=None),ProvisionedDevices=['demo'])
         m=dict(CFBundleDisplayName='deWibe',CFBundleExecutable='App',CFBundleIdentifier=ORIGINAL,CFBundleShortVersionString=v)
         f=self.folder/'test.ipa'
         with zipfile.ZipFile(f,'w') as z:
@@ -65,3 +65,49 @@ class Tests(unittest.IsolatedAsyncioTestCase):
     async def test_unconfirmed(self):
         self.dev.install.side_effect=None
         with self.assertRaises(Stop):await self.run_update()
+
+    def setup_side(self):
+        import sideload
+        exe=self.folder/'Sideloadly.exe'
+        exe.write_bytes(b'test only')
+        ipa=self.folder/'unsigned.ipa'
+        with zipfile.ZipFile(self.folder/'test.ipa') as src,zipfile.ZipFile(ipa,'w') as dst:
+            for n in src.namelist():
+                if not n.endswith('mobileprovision'):dst.writestr(n,src.read(n))
+        self.settings.update(side=sideload.configure(exe),side_auto=True,package=cache(ipa,self.folder,sha(ipa)))
+        return lambda:sideload.handoff(self.folder,self.settings,self.phone,False,lambda:None)
+
+    @patch('sideload.subprocess.Popen')
+    def test_external_confirmation(self,launch):
+        send=self.setup_side()
+        self.assertIn('Start',send())
+        self.assertIn('Жду',send())
+        self.assertEqual(launch.call_args.args[0][1],str(self.folder/'deWibe-0.10.13.ipa'))
+        self.phone['version']='0.10.13'
+        self.assertIn('Установлена',send())
+        self.assertIsNone(send())
+        launch.assert_called_once()
+
+    @patch('sideload.subprocess.Popen')
+    def test_changed_executable(self,launch):
+        send=self.setup_side()
+        (self.folder/'Sideloadly.exe').write_bytes(b'changed')
+        with self.assertRaises(Stop):send()
+        launch.assert_not_called()
+
+    @patch('sideload.subprocess.Popen')
+    def test_disabled_and_wrong_device(self,launch):
+        send=self.setup_side()
+        self.settings['side_auto']=False
+        self.assertIsNone(send())
+        self.settings['side_auto']=True
+        self.phone['udid']='different'
+        with self.assertRaises(Stop):send()
+        launch.assert_not_called()
+
+    @patch('sideload.subprocess.Popen')
+    def test_external_corrupt_cache(self,launch):
+        send=self.setup_side()
+        (self.folder/(self.settings['package']['digest']+'.ipa')).write_bytes(b'bad')
+        with self.assertRaises(Stop):send()
+        launch.assert_not_called()
