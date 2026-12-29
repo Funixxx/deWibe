@@ -49,13 +49,16 @@ def transfer(folder,settings):
     helper=Path(__file__).with_name('Transfer.exe')
     subprocess.Popen([str(exe)],cwd=exe.parent)
     try:
-        proc=subprocess.run([str(helper),str(exe),str(path)],timeout=18)
+        proc=subprocess.run([str(helper),str(exe),str(path)],timeout=26)
     except subprocess.TimeoutExpired:
         raise Stop('Передача не подтверждена. Проверь окно Sideloadly.')
     require(proc.returncode==0,{
         3:'Открой главное окно Sideloadly и повтори передачу.',
-        4:'Оставь окно Sideloadly видимым и отпусти мышь. Повтори попытку.',
-        5:'Sideloadly отклонил файл. Проверь, что оба приложения запущены без повышения прав.'
+        4:'Закрой открытые диалоги Sideloadly и оставь главное окно на экране.',
+        5:'Окно выбора не появилось. Нажми «Скопировать путь», затем значок IPA и Ctrl+V.',
+        6:'Не распознал окно выбора. Нажми «Скопировать путь» и вставь в поле имени файла.',
+        7:'Не удалось подтвердить выбор. Проверь имя IPA и нажми «Открыть».',
+        8:'Windows запретила доступ к окну. Запусти обе программы с обычными правами.'
     }.get(proc.returncode,'Не удалось передать IPA. Открой файл через «Показать IPA».'))
 
 

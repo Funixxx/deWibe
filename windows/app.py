@@ -9,7 +9,7 @@ import asyncio
 import json
 from pathlib import Path
 from datetime import datetime
-from sideload import configure, reveal, transfer
+from sideload import configure, reveal, transfer, stage
 from engine import Stop, cache, github, sha, write_json, version
 
 ICON=Path(__file__).with_name('icon.ico')
@@ -41,6 +41,11 @@ def worker():
             continue
         events.put(('busy',True))
         try:
+            if cmd=='copy':
+                if not settings.get('package'):raise Stop('Сначала проверь обновления.')
+                events.put(('copy',str(stage(HOME,settings['package']))))
+                report('Путь скопирован. Нажми значок IPA в Sideloadly, затем Ctrl+V и Enter.')
+                continue
             if cmd=='reveal':
                 reveal(HOME,settings)
                 report('Перетащи выделенный IPA в Sideloadly и нажми Start.')
@@ -52,9 +57,9 @@ def worker():
                     report('Sideloadly подключён.')
                     continue
             if cmd=='test':
-                report('Передаю файл. Не двигай мышь…')
+                report('Открываю окно выбора IPA в Sideloadly…')
                 transfer(HOME,settings)
-                report('Windows передала IPA. Проверь имя файла в Sideloadly. Для теста Start не нужен.')
+                report('Диалог закрылся. Проверь имя IPA в Sideloadly. Для теста Start не нужен.')
                 continue
             if cmd=='auto':
                 settings['drop_auto']=settings['side_auto']=arg
@@ -115,14 +120,14 @@ def main():
         assert Image.open(ICON).width>0
         assert win32crypt.CryptUnprotectData(win32crypt.CryptProtectData(b'ok','test',None,None,None,1),None,None,None,1)[1]==b'ok'
         import subprocess
-        subprocess.run([str(ICON.with_name('Transfer.exe')),'--self-test'],check=True,timeout=10)
+        subprocess.run([str(ICON.with_name('Transfer.exe')),'--self-test'],check=True,timeout=23)
     else:
         mutex=win32event.CreateMutex(None,False,r'Local\deWibeLoaderWindows')
         if win32api.GetLastError()==183:
             messagebox.showinfo('deWibe','Loader уже работает. Открой его из трея.')
             return
     HOME.mkdir(exist_ok=True,parents=True)
-    root.title('deWibe Loader 0.3')
+    root.title('deWibe Loader 0.3.1')
     bg='#edf3fc'
     root.configure(bg=bg)
     root.resizable(False,False)
@@ -146,7 +151,7 @@ def main():
     cat=ImageTk.PhotoImage(Image.open(ICON.with_name('cat.png')).resize((106,80),Image.Resampling.LANCZOS))
     mascot=header.create_image(202,48,image=cat)
     title=header.create_text(202,100,text='deWibe Loader',font=('Segoe UI',-27,'bold'),fill=ink)
-    subtitle=header.create_text(202,127,text='WINDOWS    /    0.3',font=('Segoe UI',-11,'bold'),fill=grey)
+    subtitle=header.create_text(202,127,text='WINDOWS    /    0.3.1',font=('Segoe UI',-11,'bold'),fill=grey)
     panel=ct.CTkFrame(frame,fg_color='white',corner_radius=23)
     panel.pack(fill='x',padx=20,pady=(12,0))
     rows=[]
@@ -231,6 +236,7 @@ def main():
             commands.put(('check',None))
     button('Обновить',update_now,True)
     button('Проверить передачу IPA',lambda:commands.put(('test',None)) if cfg.get('side') else choose_side('test'))
+    button('Скопировать путь',lambda:commands.put(('copy',None)))
     button('Показать IPA',lambda:commands.put(('reveal',None)))
     network=label(frame,'GitHub  ·  каждые 30 минут',12,color=grey,wraplength=345)
     network.pack(pady=(3,0))
@@ -250,7 +256,7 @@ def main():
     button('Настроить локальную подпись',signer,parent=options)
     ct.CTkSwitch(options,text='Передавать новые IPA автоматически',variable=side_auto,
         command=change_side,font=font(13)).pack(anchor='w',padx=21,pady=(18,3))
-    label(options,'При передаче курсор на мгновение переместится в окно Sideloadly. Start нажимаешь ты.',
+    label(options,'Loader выберет IPA через окно «Открыть». Start нажимаешь ты.',
           12,color=grey,wraplength=300,justify='left').pack(anchor='w',padx=21,pady=(0,12))
     auto=tk.BooleanVar()
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER,RUNKEY) as k:
@@ -296,6 +302,9 @@ def main():
                 if busy:bar.start()
                 else:bar.stop();bar.set(0)
                 for b in buttons:b.configure(state='disabled' if val else 'normal')
+            if kind=='copy':
+                root.clipboard_clear()
+                root.clipboard_append(val)
             if kind=='auto':side_auto.set(val)
             if kind=='result':result.configure(text=val)
             if kind=='network':network.configure(text=val)
